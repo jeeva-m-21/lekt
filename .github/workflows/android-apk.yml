@@ -51,13 +51,16 @@ jobs:
         working-directory: apps/mobile
         env:
           EXPO_PUBLIC_API_URL: https://lekt.onrender.com
-        run: npx expo prebuild --platform android --clean
+        run: |
+          npx expo prebuild --platform android --clean
+          echo "android.kotlinVersion=1.9.25" >> android/gradle.properties
+          sed -i 's/1\.9\.24/1.9.25/g' android/build.gradle android/gradle.properties || true
 
       - name: Build Android Release APK
         working-directory: apps/mobile/android
         env:
           EXPO_PUBLIC_API_URL: https://lekt.onrender.com
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease -Pandroid.kotlinVersion=1.9.25 --no-daemon
 
       - name: Sign Release APK
         id: sign_apk
