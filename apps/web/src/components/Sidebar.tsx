@@ -149,14 +149,30 @@ export function Sidebar({
               aria-label="Lekt"
               className="shrink-0"
             >
-              <rect width="32" height="32" rx="8" fill="#11131A" />
-              <path
-                d="M7 8.5C7 7.67157 7.67157 7 8.5 7H23.5C24.3284 7 25 7.67157 25 8.5C25 9.32843 24.3284 10 23.5 10H8.5C7.67157 10 7 9.32843 7 8.5Z"
-                fill="#F59E0B"
+              <rect
+                x="0.5"
+                y="0.5"
+                width="31"
+                height="31"
+                rx="8"
+                fill="#171614"
+                stroke="#2A2825"
+                strokeWidth="1"
               />
-              <rect x="7" y="13.5" width="14" height="3.2" rx="1.6" fill="#F2F0EB" />
-              <rect x="7" y="20" width="10" height="3.2" rx="1.6" fill="#98A0B0" />
-              <rect x="22.5" y="13.5" width="2.5" height="9.7" rx="1.25" fill="#38BDF8" />
+              <path
+                d="M8 7.5C8 6.67157 8.67157 6 9.5 6H19L24 11V24.5C24 25.3284 23.3284 26 22.5 26H9.5C8.67157 26 8 25.3284 8 24.5V7.5Z"
+                fill="#FAF8F4"
+              />
+              <path
+                d="M8 7.5C8 6.67157 8.67157 6 9.5 6H10V26H9.5C8.67157 26 8 25.3284 8 24.5V7.5Z"
+                fill="#D6D1C7"
+              />
+              <path
+                d="M19 6L24 11H20C19.4477 11 19 10.5523 19 10V6Z"
+                fill="#D6D1C7"
+              />
+              <rect x="12" y="14" width="9.5" height="2.5" rx="1.25" fill="#E5A93C" />
+              <rect x="12" y="19" width="7" height="2.5" rx="1.25" fill="#292524" />
             </svg>
             <span className="font-display text-[18px] font-medium tracking-[-0.02em] text-textPrimary">
               Lekt
