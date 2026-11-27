@@ -1,29 +1,18 @@
 "use client";
 
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
-import katex from "katex";
 import { ArrowUpRight, BookOpen, X } from "lucide-react";
 import type { GlossaryEntry } from "@/lib/paperViewAdapter";
+import { renderKatexCached } from "./MathText";
 
 function renderInlineMath(value: string): React.ReactNode {
   if (!value.includes("$")) return value;
   const parts = value.split(/(\$[^$]+\$)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("$") && part.endsWith("$") && part.length > 2) {
-      try {
-        const html = katex.renderToString(part.slice(1, -1).trim(), {
-          displayMode: false,
-          throwOnError: false,
-          strict: false,
-        });
-        return (
-          <span
-            key={idx}
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
-        );
-      } catch {
-        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      const html = renderKatexCached(part.slice(1, -1), false);
+      if (html) {
+        return <span key={idx} dangerouslySetInnerHTML={{ __html: html }} />;
       }
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;

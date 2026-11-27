@@ -8,17 +8,63 @@ import { GlossaryText } from "./GlossaryText";
 const KATEX_CACHE = new Map<string, string | null>();
 const KATEX_CACHE_LIMIT = 2000;
 
-function renderKatexCached(latex: string, displayMode: boolean): string | null {
-  const key = `${displayMode ? "D" : "I"}:${latex}`;
+const KATEX_MACROS: Record<string, string> = {
+  "\\norm": "\\left\\lVert #1 \\right\\rVert",
+  "\\abs": "\\left\\lvert #1 \\right\\rvert",
+  "\\inner": "\\left\\langle #1 \\right\\rangle",
+  "\\ceil": "\\left\\lceil #1 \\right\\rceil",
+  "\\floor": "\\left\\lfloor #1 \\right\\rfloor",
+  "\\set": "\\left\\{ #1 \\right\\}",
+  "\\quantity": "",
+  "\\qty": "",
+  "\\E": "\\mathbb{E}",
+  "\\R": "\\mathbb{R}",
+  "\\N": "\\mathbb{N}",
+  "\\Z": "\\mathbb{Z}",
+  "\\P": "\\mathbb{P}",
+  "\\Prob": "\\mathbb{P}",
+  "\\Var": "\\operatorname{Var}",
+  "\\Cov": "\\operatorname{Cov}",
+  "\\argmax": "\\operatorname*{arg\\,max}",
+  "\\argmin": "\\operatorname*{arg\\,min}",
+  "\\tr": "\\operatorname{tr}",
+  "\\diag": "\\operatorname{diag}",
+  "\\ind": "\\mathbb{1}",
+  "\\1": "\\mathbb{1}",
+  "\\dd": "\\mathrm{d}",
+};
+
+export function cleanLatex(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^\$\$|\$\$$/g, "")
+    .replace(/^\$|\$$/g, "")
+    .replace(/^\\\[|\\\]$/g, "")
+    .replace(/\\label\{[^}]*\}/g, "")
+    .replace(/\\(?:nonumber|notag)\b/g, "")
+    .replace(/\\eqref\{([^}]+)\}/g, "(\\text{$1})")
+    .replace(/\\(?:c|C)?ref\{([^}]+)\}/g, "\\text{[$1]}")
+    .replace(/\\(?:c|C)?ref\s+([a-zA-Z0-9_:-]+)/g, "\\text{[$1]}")
+    .trim();
+}
+
+export function renderKatexCached(
+  latex: string,
+  displayMode: boolean
+): string | null {
+  const normalized = cleanLatex(latex);
+  const key = `${displayMode ? "D" : "I"}:${normalized}`;
   if (KATEX_CACHE.has(key)) {
     return KATEX_CACHE.get(key) ?? null;
   }
   let html: string | null = null;
   try {
-    html = katex.renderToString(latex, {
+    html = katex.renderToString(normalized, {
       displayMode,
       throwOnError: false,
       strict: false,
+      errorColor: "inherit",
+      macros: KATEX_MACROS,
     });
   } catch {
     html = null;
@@ -28,15 +74,6 @@ function renderKatexCached(latex: string, displayMode: boolean): string | null {
   }
   KATEX_CACHE.set(key, html);
   return html;
-}
-
-function cleanLatex(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^\$\$|\$\$$/g, "")
-    .replace(/^\$|\$$/g, "")
-    .replace(/^\\\[|\\\]$/g, "")
-    .trim();
 }
 
 export const EquationBlock = memo(function EquationBlock({
