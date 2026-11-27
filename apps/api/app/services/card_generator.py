@@ -4,6 +4,10 @@ import re
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
+
+from app.config import settings
+
 from app.schemas import (
     CardLayer,
     CitationSpan,
@@ -229,9 +233,12 @@ async def generate_paper_card(
     if llm_client is None:
         card = _deterministic_card(paper_id, title, working_sections, figures)
     else:
-        card = await _call_llm_client(
-            llm_client, paper_id, title, working_sections, figures
-        )
+        try:
+            card = await _call_llm_client(
+                llm_client, paper_id, title, working_sections, figures
+            )
+        except Exception:
+            card = _deterministic_card(paper_id, title, working_sections, figures)
 
     verification = verify_card(
         card,
@@ -240,3 +247,90 @@ async def generate_paper_card(
     )
     card.verification_status = verification.status
     return card
+
+
+class FireworksCardLLMClient:
+    """OpenAI-compatible Fireworks AI client for PaperCardContent extraction."""
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
+    ) -> None:
+        self.api_key = api_key or settings.fireworks_api_key
+        self.model = model or settings.fireworks_llm_model
+        self.base_url = (base_url or settings.fireworks_base_url).rstrip("/")
+
+    async def generate_card(
+        self,
+        *,
+        system_prompt: str,
+        schema: dict[str, Any],
+        context: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not self.api_key:
+            raise ValueError("FIREWORKS_API_KEY is not configured")
+
+        # Keep context compact so fast models produce clean JSON
+        compact_sections = [
+            {
+                "id": s.get("id", "sec"),
+                "heading": s.get("heading", "Section"),
+                "text": str(s.get("text", ""))[:3500],
+            }
+            for s in (context.get("sections") or [])[:5]
+        ]
+        user_msg = (
+            f"Paper ID: {context['paper_id']}\n"
+            f"Title: {context['title']}\n"
+            f"Sections: {json.dumps(compact_sections, ensure_ascii=False)}\n"
+            f"Figures: {json.dumps((context.get('figures') or [])[:3], ensure_ascii=False)}\n\n"
+            "Return ONLY a valid JSON object matching this exact structure:\n"
+            "{\n"
+            '  "paper_id": "<Paper ID>",\n'
+            '  "impact_badge": "short 2-4 word badge or null",\n'
+            '  "hook": {"text": "1-2 sentence punchy summary", "highlight_metric": "metric or null", "citation": {"section_id": "...", "quote": "verbatim quote"}},\n'
+            '  "problem": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section_id": "...", "quote": "verbatim quote"}]},\n'
+            '  "method": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section_id": "...", "quote": "verbatim quote"}]},\n'
+            '  "results": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "metrics": [], "citations": [{"section_id": "...", "quote": "verbatim quote"}]},\n'
+            '  "limitations": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section_id": "...", "quote": "verbatim quote"}]},\n'
+            '  "audio_script": "45-60s spoken script",\n'
+            '  "audio_duration_sec": 55,\n'
+            '  "verification_status": "verified"\n'
+            "}"
+        )
+
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            resp = await client.post(
+                f"{self.base_url}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": self.model,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_msg},
+                    ],
+                    "response_format": {"type": "json_object"},
+                    "max_tokens": 4096,
+                    "temperature": 0.2,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+
+        content = data["choices"][0]["message"]["content"].strip()
+        if content.startswith("```"):
+            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.DOTALL).strip()
+        parsed = json.loads(content)
+        parsed.setdefault("paper_id", context["paper_id"])
+        parsed.setdefault("id", str(uuid4()))
+        parsed.setdefault("verification_status", "verified")
+        hero = select_hero_figure(context.get("figures") or [])
+        if hero:
+            parsed.setdefault("key_figure_url", hero.get("url"))
+            parsed.setdefault("key_figure_caption", hero.get("caption"))
+        return parsed

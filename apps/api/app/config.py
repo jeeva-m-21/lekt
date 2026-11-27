@@ -22,9 +22,14 @@ class Settings(BaseSettings):
         / "mock_cards.json"
     )
 
-    arxiv_oai_url: str = "https://export.arxiv.org/oai2"
+    arxiv_oai_url: str = "https://oaipmh.arxiv.org/oai"
     arxiv_crawl_delay_seconds: float = 3.0
     arxiv_categories: list[str] = ["cs.AI", "cs.LG", "cs.CL"]
+
+    fireworks_api_key: str | None = None
+    fireworks_base_url: str = "https://api.fireworks.ai/inference/v1"
+    fireworks_embed_model: str = "accounts/fireworks/models/qwen3-embedding-8b"
+    fireworks_llm_model: str = "accounts/fireworks/models/minimax-m3p1-flash"
 
 
 settings = Settings()

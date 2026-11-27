@@ -6,6 +6,8 @@ from typing import Any
 
 import httpx
 
+from app.config import settings
+
 OPENALEX_WORKS_URL = "https://api.openalex.org/works"
 S2_BATCH_URL = "https://api.semanticscholar.org/graph/v1/paper/batch"
 S2_DEFAULT_FIELDS = (
@@ -60,6 +62,46 @@ def compute_fallback_embedding(text: str, dim: int = 768) -> list[float]:
         vec[idx] += sign * weight
 
     return normalize_vector(vec)
+
+
+async def embed_text(
+    text: str,
+    *,
+    prompt_template: str = "search_document: {text}",
+    client: httpx.AsyncClient | None = None,
+) -> list[float]:
+    """Embed text via Fireworks AI (nomic-embed-text-v1.5, 768-d) with fallback."""
+    api_key = settings.fireworks_api_key
+    cleaned = (text or "").strip()
+    if not api_key or not cleaned:
+        return compute_fallback_embedding(cleaned)
+
+    url = f"{settings.fireworks_base_url.rstrip('/')}/embeddings"
+    payload = {
+        "model": settings.fireworks_embed_model,
+        "input": cleaned[:16000],
+        "dimensions": 768,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+
+    owns_client = client is None
+    http_client = client or httpx.AsyncClient(timeout=20.0)
+    try:
+        resp = await http_client.post(url, json=payload, headers=headers)
+        resp.raise_for_status()
+        data = resp.json().get("data") or []
+        if data and isinstance(data[0], dict) and data[0].get("embedding"):
+            return normalize_vector(data[0]["embedding"])
+    except Exception:
+        pass
+    finally:
+        if owns_client:
+            await http_client.aclose()
+
+    return compute_fallback_embedding(cleaned)
 
 
 def _strip_doi_prefix(val: str) -> str:

@@ -198,7 +198,9 @@ class ArxivHarvester:
 
         deduped: dict[str, HarvestedPaper] = {}
         close_client = self._external_client is None
-        client = self._external_client or httpx.AsyncClient(timeout=30.0)
+        client = self._external_client or httpx.AsyncClient(
+            timeout=30.0, follow_redirects=True
+        )
 
         try:
             resumption_token: str | None = None

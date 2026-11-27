@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: lekt_dev_password
       POSTGRES_DB: lekt
     ports:
-      - "5432:5432"
+      - "55432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -33,7 +33,7 @@ services:
       retries: 5
 
   minio:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:latest
     container_name: lekt-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"

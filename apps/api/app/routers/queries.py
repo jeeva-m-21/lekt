@@ -13,7 +13,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import FeedQuery, User
 from app.schemas import FeedQueryCreate, FeedQueryFilters, FeedQueryOut
-from app.services.enrichment import compute_fallback_embedding
+from app.services.enrichment import compute_fallback_embedding, embed_text
 from app.services.sync_bus import sync_bus
 
 router = APIRouter(prefix="/v1", tags=["queries"])
@@ -170,7 +170,10 @@ async def create_query(
 
     query_id = uuid4()
     now = _utcnow()
-    emb = compute_fallback_embedding(f"{payload.title} {payload.query_text}")
+    emb = await embed_text(
+        f"{payload.title} {payload.query_text}",
+        prompt_template="search_query: {text}",
+    )
     try:
         await _ensure_user(db, user_id)
         row = FeedQuery(
