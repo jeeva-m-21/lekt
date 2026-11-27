@@ -29,7 +29,7 @@ import {
   getInitialMockFeed,
   resolveAudioUrl,
 } from "../../src/lib/feedData";
-import { getBookmarkedCards } from "../../src/lib/offlineStore";
+import { getBookmarkedCards, getCachedAudioUri } from "../../src/lib/offlineStore";
 
 const COLORS = LEKT_COLORS.dark;
 
@@ -135,11 +135,10 @@ export default function MobilePaperDetailScreen() {
 
       setAudioLoading(true);
       await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-      const uri = resolveAudioUrl(
-        item.paper.id,
-        item.card.audio_url,
-        DEFAULT_API_URL
-      );
+      const cachedUri = await getCachedAudioUri(item.paper.id);
+      const uri =
+        cachedUri ??
+        resolveAudioUrl(item.paper.id, item.card.audio_url, DEFAULT_API_URL);
       const { sound } = await Audio.Sound.createAsync(
         { uri },
         { shouldPlay: true },
@@ -526,9 +525,9 @@ const styles = StyleSheet.create({
   },
   title: {
     color: COLORS.textPrimary,
-    fontSize: 25,
-    fontWeight: "700",
-    lineHeight: 32,
+    fontFamily: "Newsreader_600SemiBold",
+    fontSize: 26,
+    lineHeight: 33,
     marginBottom: 8,
   },
   authors: {
@@ -621,14 +620,15 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: COLORS.textPrimary,
-    fontSize: 18.5,
-    fontWeight: "700",
+    fontFamily: "Newsreader_600SemiBold",
+    fontSize: 20,
   },
   blocksStack: {
     gap: 12,
   },
   bodyText: {
     color: COLORS.textSecondary,
+    fontFamily: "PlusJakartaSans_400Regular",
   },
   bulletLead: {
     color: COLORS.textPrimary,

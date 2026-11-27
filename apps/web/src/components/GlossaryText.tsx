@@ -1,8 +1,34 @@
 "use client";
 
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
 import { ArrowUpRight, BookOpen, X } from "lucide-react";
 import type { GlossaryEntry } from "@/lib/paperViewAdapter";
+
+function renderInlineMath(value: string): React.ReactNode {
+  if (!value.includes("$")) return value;
+  const parts = value.split(/(\$[^$]+\$)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("$") && part.endsWith("$") && part.length > 2) {
+      try {
+        const html = katex.renderToString(part.slice(1, -1).trim(), {
+          displayMode: false,
+          throwOnError: false,
+          strict: false,
+        });
+        return (
+          <span
+            key={idx}
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        );
+      } catch {
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      }
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -51,6 +77,7 @@ export const GlossaryText = memo(function GlossaryText({
   const [activeTerm, setActiveTerm] = useState<{
     entry: GlossaryEntry;
     matchedWord: string;
+    openUpward: boolean;
   } | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -127,13 +154,17 @@ export const GlossaryText = memo(function GlossaryText({
           <span key={i} className="relative inline">
             <button
               type="button"
-              onClick={() =>
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const openUpward =
+                  typeof window !== "undefined" &&
+                  window.innerHeight - rect.bottom < 250;
                 setActiveTerm((prev) =>
                   prev?.entry.term.toLowerCase() === seg.entry.term.toLowerCase()
                     ? null
-                    : { entry: seg.entry, matchedWord: seg.value }
-                )
-              }
+                    : { entry: seg.entry, matchedWord: seg.value, openUpward }
+                );
+              }}
               aria-expanded={isOpen}
               title={`What is "${seg.value}"?`}
               className={`inline cursor-pointer border-b border-dotted pb-[1px] transition-colors lekt-ease ${
@@ -150,7 +181,11 @@ export const GlossaryText = memo(function GlossaryText({
                 ref={popoverRef}
                 role="dialog"
                 aria-label={`Definition of ${activeTerm.entry.term}`}
-                className="fixed inset-x-4 bottom-4 z-50 block rounded-xl border border-borderSubtle bg-surface p-3.5 text-left shadow-2xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-full sm:mt-2 sm:w-[320px]"
+                className={`fixed inset-x-4 bottom-4 z-50 block rounded-xl border border-borderSubtle bg-surface p-3.5 text-left shadow-2xl sm:absolute sm:inset-x-auto sm:left-0 sm:w-[320px] ${
+                  activeTerm.openUpward
+                    ? "sm:bottom-full sm:top-auto sm:mb-2"
+                    : "sm:bottom-auto sm:top-full sm:mt-2"
+                }`}
               >
                 <span className="flex items-start justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-accentSignal">
@@ -168,13 +203,13 @@ export const GlossaryText = memo(function GlossaryText({
                 </span>
 
                 <span className="mt-1.5 block font-sans text-[13px] leading-[1.55] text-textPrimary">
-                  {activeTerm.entry.definition}
+                  {renderInlineMath(activeTerm.entry.definition)}
                 </span>
 
                 {activeTerm.entry.inPaper && (
                   <span className="mt-2 block rounded-md bg-elevated/80 px-2.5 py-1.5 font-sans text-[12px] leading-[1.45] text-textSecondary">
                     <span className="font-medium text-textPrimary">In this paper: </span>
-                    {activeTerm.entry.inPaper}
+                    {renderInlineMath(activeTerm.entry.inPaper)}
                   </span>
                 )}
 

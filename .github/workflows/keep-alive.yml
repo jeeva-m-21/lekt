@@ -1,0 +1,16 @@
+name: Keep Render API Warm
+
+on:
+  schedule:
+    - cron: "*/12 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping Render API
+        run: |
+          curl -fsS --max-time 30 "https://lekt.onrender.com/v1/feed?limit=1" >/dev/null
+          echo "Render API responded OK"

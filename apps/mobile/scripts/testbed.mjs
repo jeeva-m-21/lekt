@@ -58,11 +58,18 @@ if (hbcSizeBytes > 8 * 1024 * 1024) {
 
 fs.rmSync(distDir, { recursive: true, force: true });
 
-// 5. Optional native Gradle APK build when ANDROID_HOME is installed
-if (process.env.ANDROID_HOME) {
+// 5. Optional native Gradle APK build when ANDROID_HOME is installed and --native is passed
+const runNative = process.argv.includes("--native");
+if (runNative && process.env.ANDROID_HOME) {
   console.log("\n✔ ANDROID_HOME detected — running native Gradle compile check...");
-  run("npx expo prebuild --platform android --clean", mobileRoot);
-  run("./gradlew assembleRelease --no-daemon", path.join(mobileRoot, "android"));
+  run("npx expo prebuild --platform android --clean", mobileRoot, { CI: "1" });
+  run("./gradlew assembleRelease --no-daemon", path.join(mobileRoot, "android"), {
+    CI: "1",
+  });
+} else if (process.env.ANDROID_HOME) {
+  console.log(
+    "\nℹ ANDROID_HOME detected — pass --native to also run full Gradle assembleRelease."
+  );
 } else {
   console.log(
     "\nℹ ANDROID_HOME not set locally — skipped native Gradle APK step (runs in .github/workflows/android-apk.yml)."

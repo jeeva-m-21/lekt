@@ -14,6 +14,7 @@ import {
 } from "lucide-react-native";
 import { LEKT_COLORS, type FeedItem } from "@lekt/shared";
 import { DEFAULT_API_URL, resolveAudioUrl } from "../lib/feedData";
+import { getCachedAudioUri } from "../lib/offlineStore";
 
 type PmrcLayerKey = "problem" | "method" | "results" | "limitations";
 
@@ -75,7 +76,9 @@ export function MobilePaperCard({
         return;
       }
       await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-      const uri = resolveAudioUrl(paper.id, card.audio_url, DEFAULT_API_URL);
+      const cachedUri = await getCachedAudioUri(paper.id);
+      const uri =
+        cachedUri ?? resolveAudioUrl(paper.id, card.audio_url, DEFAULT_API_URL);
       const { sound } = await Audio.Sound.createAsync(
         { uri },
         { shouldPlay: true },
@@ -349,9 +352,9 @@ const styles = StyleSheet.create({
   },
   title: {
     color: COLORS.textPrimary,
-    fontSize: 17,
-    fontWeight: "700",
-    lineHeight: 23,
+    fontFamily: "Newsreader_600SemiBold",
+    fontSize: 18,
+    lineHeight: 24,
     marginBottom: 4,
   },
   authors: {

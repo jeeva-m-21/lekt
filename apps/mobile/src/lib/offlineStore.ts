@@ -1,4 +1,9 @@
 import type { FeedItem, InteractionEvent } from "@lekt/shared";
+import {
+  DEFAULT_API_URL,
+  fetchMobilePaperById,
+  resolveAudioUrl,
+} from "./feedData";
 
 interface SQLiteStatementResult<T> {
   getAllAsync?: <R = T>() => Promise<R[]>;
@@ -95,6 +100,75 @@ export async function initOfflineStore(): Promise<void> {
   await getDatabase();
 }
 
+async function saveCardRow(normalized: FeedItem, cachedAt: string): Promise<void> {
+  memoryBookmarkedCards.set(normalized.paper.id, { item: normalized, cachedAt });
+  const db = await getDatabase();
+  if (!db) return;
+
+  await db.runAsync(
+    `INSERT OR REPLACE INTO bookmarked_cards (paper_id, feed_item_json, cached_at) VALUES (?, ?, ?)`,
+    normalized.paper.id,
+    JSON.stringify(normalized),
+    cachedAt
+  );
+}
+
+async function prefetchFullPaperAndAudio(item: FeedItem): Promise<void> {
+  try {
+    if (!item.card.full_document) {
+      const full = await fetchMobilePaperById(item.paper.id, DEFAULT_API_URL);
+      if (full && memoryBookmarkedCards.has(item.paper.id)) {
+        await saveCardRow(
+          {
+            ...full,
+            user_state: { ...full.user_state, bookmarked: true },
+          },
+          new Date().toISOString()
+        );
+      }
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require("expo-file-system") as {
+      documentDirectory?: string | null;
+      getInfoAsync?: (uri: string) => Promise<{ exists: boolean }>;
+      makeDirectoryAsync?: (uri: string, opts?: { intermediates?: boolean }) => Promise<void>;
+      downloadAsync?: (from: string, to: string) => Promise<{ uri: string }>;
+    };
+    if (!FileSystem?.documentDirectory || !FileSystem.downloadAsync) return;
+    const dir = `${FileSystem.documentDirectory}lekt-audio/`;
+    await FileSystem.makeDirectoryAsync?.(dir, { intermediates: true });
+    const targetUri = `${dir}${encodeURIComponent(item.paper.id)}.mp3`;
+    const info = await FileSystem.getInfoAsync?.(targetUri);
+    if (!info?.exists) {
+      const remoteUrl = resolveAudioUrl(
+        item.paper.id,
+        item.card.audio_url,
+        DEFAULT_API_URL
+      );
+      await FileSystem.downloadAsync(remoteUrl, targetUri);
+    }
+  } catch {
+    // Best-effort background offline prefetch
+  }
+}
+
+export async function getCachedAudioUri(paperId: string): Promise<string | null> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require("expo-file-system") as {
+      documentDirectory?: string | null;
+      getInfoAsync?: (uri: string) => Promise<{ exists: boolean }>;
+    };
+    if (!FileSystem?.documentDirectory || !FileSystem.getInfoAsync) return null;
+    const targetUri = `${FileSystem.documentDirectory}lekt-audio/${encodeURIComponent(paperId)}.mp3`;
+    const info = await FileSystem.getInfoAsync(targetUri);
+    return info?.exists ? targetUri : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function cacheBookmarkedCard(item: FeedItem): Promise<void> {
   const cachedAt = new Date().toISOString();
   const normalized: FeedItem = {
@@ -104,21 +178,26 @@ export async function cacheBookmarkedCard(item: FeedItem): Promise<void> {
       bookmarked: true,
     },
   };
-  memoryBookmarkedCards.set(item.paper.id, { item: normalized, cachedAt });
-
-  const db = await getDatabase();
-  if (!db) return;
-
-  await db.runAsync(
-    `INSERT OR REPLACE INTO bookmarked_cards (paper_id, feed_item_json, cached_at) VALUES (?, ?, ?)`,
-    item.paper.id,
-    JSON.stringify(normalized),
-    cachedAt
-  );
+  await saveCardRow(normalized, cachedAt);
+  void prefetchFullPaperAndAudio(normalized);
 }
 
 export async function removeBookmarkedCard(paperId: string): Promise<void> {
   memoryBookmarkedCards.delete(paperId);
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require("expo-file-system") as {
+      documentDirectory?: string | null;
+      deleteAsync?: (uri: string, opts?: { idempotent?: boolean }) => Promise<void>;
+    };
+    if (FileSystem?.documentDirectory && FileSystem.deleteAsync) {
+      const targetUri = `${FileSystem.documentDirectory}lekt-audio/${encodeURIComponent(paperId)}.mp3`;
+      await FileSystem.deleteAsync(targetUri, { idempotent: true });
+    }
+  } catch {
+    // Ignore file cleanup errors
+  }
 
   const db = await getDatabase();
   if (!db) return;

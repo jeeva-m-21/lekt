@@ -564,6 +564,7 @@ export function FullPaperView({ item }: FullPaperViewProps) {
                   <button
                     key={m}
                     type="button"
+                    aria-pressed={abstractMode === m}
                     onClick={() => toggleSectionMode("abstract", m)}
                     className={`rounded px-2 py-0.5 font-mono text-[10.5px] capitalize transition-colors ${
                       abstractMode === m
@@ -619,6 +620,7 @@ export function FullPaperView({ item }: FullPaperViewProps) {
                       <button
                         key={m}
                         type="button"
+                        aria-pressed={mode === m}
                         onClick={() => toggleSectionMode(sec.id, m)}
                         className={`rounded px-2 py-0.5 font-mono text-[10.5px] capitalize transition-colors ${
                           mode === m

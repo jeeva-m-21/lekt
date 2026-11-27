@@ -49,16 +49,30 @@ jobs:
                       .limit(10)
                   )).all()
 
-                  upgraded = 0
-                  for paper, card in rows:
+                  sem = asyncio.Semaphore(4)
+
+                  async def run_one(paper, card):
                       if not paper.arxiv_id:
+                          return paper, card, None, None
+                      async with sem:
+                          try:
+                              result = await process_paper_full_pipeline(
+                                  paper.title, paper.arxiv_id, paper.abstract
+                              )
+                              return paper, card, result, None
+                          except Exception as exc:
+                              return paper, card, None, exc
+
+                  outcomes = await asyncio.gather(*(run_one(p, c) for p, c in rows))
+
+                  upgraded = 0
+                  for paper, card, result, exc in outcomes:
+                      if exc is not None:
+                          print(f"Skipped {paper.arxiv_id}: {type(exc).__name__}: {exc}")
+                          continue
+                      if not result:
                           continue
                       try:
-                          result = await process_paper_full_pipeline(
-                              paper.title, paper.arxiv_id, paper.abstract
-                          )
-                          if not result:
-                              continue
                           card.hook = result["hook"]
                           card.problem = result["problem"]
                           card.method = result["method"]
@@ -74,9 +88,9 @@ jobs:
                           await db.commit()
                           upgraded += 1
                           print(f"Upgraded {paper.arxiv_id}: {len(result['full_document']['sections'])} sections")
-                      except Exception as exc:
+                      except Exception as db_exc:
                           await db.rollback()
-                          print(f"Skipped {paper.arxiv_id}: {type(exc).__name__}: {exc}")
+                          print(f"DB commit skipped {paper.arxiv_id}: {type(db_exc).__name__}: {db_exc}")
 
                   print(f"Full-paper upgrades completed: {upgraded}")
 

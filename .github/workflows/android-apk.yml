@@ -77,6 +77,11 @@ jobs:
 
       - name: Sign Release APK
         id: sign_apk
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           TAG="${{ github.event.inputs.release_tag }}"
           if [ -z "$TAG" ]; then
@@ -94,10 +99,20 @@ jobs:
           fi
 
           KEYSTORE_PATH="/tmp/lekt-release.keystore"
-          keytool -genkeypair -v -keystore "$KEYSTORE_PATH" \
-            -alias lekt -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass lektrelease -keypass lektrelease \
-            -dname "CN=Lekt, OU=Mobile, O=Lekt, L=SanFrancisco, ST=CA, C=US"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-lekt}"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
+          else
+            KS_PASS="lektrelease"
+            KEY_ALIAS="lekt"
+            KEY_PASS="lektrelease"
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=Lekt, OU=Mobile, O=Lekt, L=SanFrancisco, ST=CA, C=US"
+          fi
 
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
@@ -108,10 +123,11 @@ jobs:
           cp "$UNSIGNED_APK" "$STRIPPED_APK"
           zip -d "$STRIPPED_APK" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/MANIFEST.MF" >/dev/null 2>&1 || true
           "$ZIPALIGN" -f -p 4 "$STRIPPED_APK" "$ALIGNED_APK"
-          "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-pass pass:lektrelease \
-            --key-pass pass:lektrelease --ks-key-alias lekt \
+          "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KEY_PASS" --ks-key-alias "$KEY_ALIAS" \
             --out "$OUT_APK" "$ALIGNED_APK"
           "$APKSIGNER" verify --verbose "$OUT_APK"
+          rm -f "$KEYSTORE_PATH"
           echo "apk_path=$OUT_APK" >> "$GITHUB_OUTPUT"
 
       - name: Publish APK to GitHub Releases
