@@ -1,3 +1,4 @@
+import random
 import re
 from datetime import date
 from typing import Any, Literal
@@ -228,6 +229,8 @@ def _serve_mock_feed(
     cursor: str | None,
     limit: int,
     mode: str,
+    seen_ids: str | None = None,
+    seed: str | None = None,
 ) -> FeedResponse:
     query_ctx = get_memory_query(query_id) if query_id is not None else None
     taste_vec = (
@@ -273,6 +276,7 @@ def _serve_mock_feed(
     )
 
     offset = _parse_offset(cursor)
+    ranked = _apply_reload_rotation(ranked, seen_ids=seen_ids, seed=seed)
     sliced = ranked[offset : offset + limit]
     next_offset = offset + len(sliced)
     next_cursor = str(next_offset) if next_offset < len(ranked) else None
@@ -322,13 +326,13 @@ async def get_paper_audio(
         method_bullets=list((card.method or {}).get("bullets", [])),
         results_bullets=list((card.results or {}).get("bullets", [])),
         limitations_bullets=list((card.limitations or {}).get("bullets", [])),
+        existing_script=card.audio_script,
     )
     out_path, _duration = await synthesize_dialogue_mp3(str(paper.id), turns)
     card.audio_script = format_dialogue_script(turns)
     card.audio_url = f"/v1/audio/{paper.id}.mp3"
     await db.commit()
     return FileResponse(out_path, media_type="audio/mpeg")
-    return FeedResponse(items=sliced, next_cursor=next_cursor)
 
 
 def _row_to_feed_item(
@@ -376,17 +380,57 @@ def _row_to_feed_item(
     )
 
 
+def _apply_reload_rotation(
+    ranked: list[FeedItem],
+    seen_ids: str | None,
+    seed: str | None,
+) -> list[FeedItem]:
+    """Demote previously seen papers and gently shuffle within tiers when seed is supplied."""
+    seen_set = {
+        s.strip()
+        for s in (seen_ids or "").split(",")
+        if s.strip()
+    }
+    if not seen_set and not seed:
+        return ranked
+
+    unseen = [item for item in ranked if str(item.paper.id) not in seen_set]
+    seen = [item for item in ranked if str(item.paper.id) in seen_set]
+
+    if seed:
+        rng = random.Random(seed)
+        # Shuffle within the unseen pool (keep top-40 mixed so fresh papers rotate on reload)
+        if len(unseen) > 1:
+            head_n = min(len(unseen), 40)
+            head = unseen[:head_n]
+            rng.shuffle(head)
+            unseen = head + unseen[head_n:]
+        if len(seen) > 1:
+            rng.shuffle(seen)
+
+    return unseen + seen
+
+
 @router.get("/feed", response_model=FeedResponse)
 async def get_feed(
     query_id: UUID | None = None,
     cursor: str | None = None,
     limit: int = Query(default=15, ge=1, le=50),
     mode: Literal["trending", "balanced", "deep"] = "balanced",
+    seen_ids: str | None = None,
+    seed: str | None = None,
     db: AsyncSession | None = Depends(get_db),
 ) -> FeedResponse:
     """Return ranked paper cards for the feed, falling back to mock_cards.json when empty/dev."""
     if db is None:
-        return _serve_mock_feed(query_id=query_id, cursor=cursor, limit=limit, mode=mode)
+        return _serve_mock_feed(
+            query_id=query_id,
+            cursor=cursor,
+            limit=limit,
+            mode=mode,
+            seen_ids=seen_ids,
+            seed=seed,
+        )
 
     offset = _parse_offset(cursor)
 
@@ -407,11 +451,25 @@ async def get_feed(
         user_row = await db.get(User, DEFAULT_DEV_USER_ID)
     except (SQLAlchemyError, OSError):
         if settings.db_fallback_to_mock:
-            return _serve_mock_feed(query_id=query_id, cursor=cursor, limit=limit, mode=mode)
+            return _serve_mock_feed(
+                query_id=query_id,
+                cursor=cursor,
+                limit=limit,
+                mode=mode,
+                seen_ids=seen_ids,
+                seed=seed,
+            )
         raise
 
     if not rows and offset == 0 and settings.db_fallback_to_mock:
-        return _serve_mock_feed(query_id=query_id, cursor=cursor, limit=limit, mode=mode)
+        return _serve_mock_feed(
+            query_id=query_id,
+            cursor=cursor,
+            limit=limit,
+            mode=mode,
+            seen_ids=seen_ids,
+            seed=seed,
+        )
 
     filters = (
         FeedQueryFilters.model_validate(fq_row.filters or {})
@@ -457,6 +515,7 @@ async def get_feed(
         taste_vec=taste_vec,
     )
 
+    ranked = _apply_reload_rotation(ranked, seen_ids=seen_ids, seed=seed)
     sliced = ranked[offset : offset + limit]
     next_offset = offset + len(sliced)
     next_cursor = str(next_offset) if next_offset < len(ranked) else None
@@ -506,10 +565,10 @@ async def get_paper_audio(
         method_bullets=list((card.method or {}).get("bullets", [])),
         results_bullets=list((card.results or {}).get("bullets", [])),
         limitations_bullets=list((card.limitations or {}).get("bullets", [])),
+        existing_script=card.audio_script,
     )
     out_path, _duration = await synthesize_dialogue_mp3(str(paper.id), turns)
     card.audio_script = format_dialogue_script(turns)
     card.audio_url = f"/v1/audio/{paper.id}.mp3"
     await db.commit()
     return FileResponse(out_path, media_type="audio/mpeg")
-    return FeedResponse(items=sliced, next_cursor=next_cursor)

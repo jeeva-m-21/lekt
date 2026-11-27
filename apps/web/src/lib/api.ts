@@ -231,6 +231,40 @@ export async function createQuery(
   }
 }
 
+const SEEN_IDS_STORAGE_KEY = "lekt_seen_paper_ids";
+const MAX_SEEN_IDS = 45;
+
+function readSeenPaperIds(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.sessionStorage.getItem(SEEN_IDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordSeenPaperIds(items: FeedItem[]): void {
+  if (typeof window === "undefined" || items.length === 0) return;
+  try {
+    const prev = readSeenPaperIds();
+    const merged = Array.from(
+      new Set([...prev, ...items.map((item) => item.paper.id)])
+    );
+    const trimmed =
+      merged.length > MAX_SEEN_IDS
+        ? merged.slice(merged.length - MAX_SEEN_IDS)
+        : merged;
+    window.sessionStorage.setItem(SEEN_IDS_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export async function fetchFeed(params?: {
   queryId?: string;
   mode?: RankingMode;
@@ -243,11 +277,16 @@ export async function fetchFeed(params?: {
     if (params?.mode) {
       search.set("mode", params.mode);
     }
+    const seen = readSeenPaperIds();
+    if (seen.length > 0) {
+      search.set("seen_ids", seen.join(","));
+    }
+    search.set("seed", `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
     const qs = search.toString();
     const url = `${getApiBaseUrl()}/v1/feed${qs ? `?${qs}` : ""}`;
 
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     const res = await fetch(url, {
       method: "GET",
       signal: controller.signal,
@@ -257,14 +296,18 @@ export async function fetchFeed(params?: {
     if (!res.ok) return null;
     const data: unknown = await res.json();
     if (Array.isArray(data)) {
-      return data as FeedItem[];
+      const list = data as FeedItem[];
+      recordSeenPaperIds(list);
+      return list;
     }
     if (
       typeof data === "object" &&
       data !== null &&
       Array.isArray((data as { items?: unknown }).items)
     ) {
-      return (data as { items: FeedItem[] }).items;
+      const list = (data as { items: FeedItem[] }).items;
+      recordSeenPaperIds(list);
+      return list;
     }
     return null;
   } catch {

@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      max_cards:
+        description: "Max new papers to harvest and upgrade"
+        required: false
+        default: "20"
 
 jobs:
   ingest:
@@ -27,9 +32,11 @@ jobs:
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
           DB_FALLBACK_TO_MOCK: "false"
           STANDALONE_DEV_MODE: "false"
+          MAX_CARDS: ${{ github.event.inputs.max_cards || '10' }}
         run: |
           python - <<'PY'
           import asyncio
+          import os
           import sqlalchemy as sa
           from app.database import async_session_factory
           from app.models import Paper, PaperCard
@@ -37,8 +44,9 @@ jobs:
           from app.services.full_paper_pipeline import process_paper_full_pipeline
 
           async def main():
+              max_cards = int(os.environ.get("MAX_CARDS", "10"))
               async with async_session_factory() as db:
-                  harvest_stats = await harvest_and_generate_cards(db, max_cards=10)
+                  harvest_stats = await harvest_and_generate_cards(db, max_cards=max_cards)
                   print("Harvest stats:", harvest_stats)
 
                   rows = (await db.execute(
@@ -46,7 +54,7 @@ jobs:
                       .join(PaperCard, PaperCard.paper_id == Paper.id)
                       .where(PaperCard.full_document.is_(None))
                       .order_by(Paper.ingested_at.desc())
-                      .limit(10)
+                      .limit(max_cards)
                   )).all()
 
                   sem = asyncio.Semaphore(4)

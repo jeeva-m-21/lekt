@@ -338,42 +338,42 @@ export function LandingPageClient() {
               From raw LaTeX to calm reading.
             </h2>
 
-            <div className="mt-14 space-y-20">
-              {/* Exchange 1 */}
-              <div data-reveal="true" data-delay="80" className="max-w-[560px]">
-                <p className="text-[20px] font-medium text-[#EDEAE4]">
-                  First, ingest daily preprints.
+            <div className="mt-16 space-y-16">
+              {/* Stage 1 */}
+              <div data-reveal="true" data-delay="80" className="max-w-[640px]">
+                <h3 className="font-serif text-[26px] font-normal leading-[1.2] text-[#EDEAE4]">
+                  Ingest daily preprints with intact LaTeX
+                </h3>
+                <p className="mt-2.5 text-[16px] leading-[1.55] text-[#A8A29E]">
+                  Every morning, arXiv cs.AI, cs.LG, cs.CL, and stat.ML source files and figures are parsed without dropping equations.
                 </p>
-                <div className="mt-4 bg-[#1A1917] p-5 text-[15px] text-[#D6D1C7]">
-                  Categories: cs.AI, cs.LG, cs.CL, stat.ML — source LaTeX and figures fetched automatically.
-                </div>
-                <div className="mt-4 lg:pl-12">
+                <div className="mt-5">
                   <PipelineStepOneFragment />
                 </div>
               </div>
 
-              {/* Exchange 2 */}
-              <div data-reveal="true" data-delay="80" className="max-w-[560px]">
-                <p className="text-[20px] font-medium text-[#EDEAE4]">
-                  Then, layer each paper into PMRC.
+              {/* Stage 2 */}
+              <div data-reveal="true" data-delay="80" className="max-w-[640px]">
+                <h3 className="font-serif text-[26px] font-normal leading-[1.2] text-[#EDEAE4]">
+                  Layer each paper into PMRC + Glossary
+                </h3>
+                <p className="mt-2.5 text-[16px] leading-[1.55] text-[#A8A29E]">
+                  Problem, Method, Results, and Caveats pair a 2-line Compact scan with verbatim Original math and inline term notes.
                 </p>
-                <div className="mt-4 bg-[#1A1917] p-5 text-[15px] text-[#D6D1C7]">
-                  Each section pairs a 2-line Compact scan with verbatim Original equations and first-use glossary definitions.
-                </div>
-                <div className="mt-4 lg:pl-12">
+                <div className="mt-5">
                   <PipelineStepTwoFragment />
                 </div>
               </div>
 
-              {/* Exchange 3 — breaks out wider */}
-              <div data-reveal="true" data-delay="80" className="max-w-[740px]">
-                <p className="text-[20px] font-medium text-[#EDEAE4]">
-                  Finally, rank and read anywhere.
+              {/* Stage 3 */}
+              <div data-reveal="true" data-delay="80" className="max-w-[640px]">
+                <h3 className="font-serif text-[26px] font-normal leading-[1.2] text-[#EDEAE4]">
+                  Rank semantically and listen in 60 seconds
+                </h3>
+                <p className="mt-2.5 text-[16px] leading-[1.55] text-[#A8A29E]">
+                  pgvector embeddings surface fresh papers matched to your reading history while dual-voice audio briefs stream on demand.
                 </p>
-                <div className="mt-4 max-w-[560px] bg-[#1A1917] p-5 text-[15px] text-[#D6D1C7]">
-                  pgvector embeddings match papers to your reading history while 60-second audio briefs stream on demand.
-                </div>
-                <div className="mt-4 lg:pl-12">
+                <div className="mt-5">
                   <PipelineStepThreeFragment />
                 </div>
               </div>

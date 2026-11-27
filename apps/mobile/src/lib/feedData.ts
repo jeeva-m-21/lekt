@@ -11,22 +11,42 @@ export function getInitialMockFeed(): FeedItem[] {
   return Array.isArray(data?.items) ? data.items : [];
 }
 
+const mobileSeenIds: string[] = [];
+
 export async function fetchMobileFeed(
   apiUrl: string = DEFAULT_API_URL
 ): Promise<FeedItem[] | null> {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
-    const res = await fetch(`${apiUrl.replace(/\/$/, "")}/v1/feed`, {
-      method: "GET",
-      signal: controller.signal,
-    });
+    const params = new URLSearchParams();
+    if (mobileSeenIds.length > 0) {
+      params.set("seen_ids", mobileSeenIds.slice(-45).join(","));
+    }
+    params.set("seed", `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    const res = await fetch(
+      `${apiUrl.replace(/\/$/, "")}/v1/feed?${params.toString()}`,
+      {
+        method: "GET",
+        signal: controller.signal,
+      }
+    );
     clearTimeout(timeout);
     if (!res.ok) return null;
     const data = (await res.json()) as { items?: FeedItem[] } | FeedItem[];
-    if (Array.isArray(data)) return data;
-    if (data && Array.isArray(data.items)) return data.items;
-    return null;
+    const items = Array.isArray(data)
+      ? data
+      : data && Array.isArray(data.items)
+        ? data.items
+        : null;
+    if (items && items.length > 0) {
+      for (const item of items) {
+        if (!mobileSeenIds.includes(item.paper.id)) {
+          mobileSeenIds.push(item.paper.id);
+        }
+      }
+    }
+    return items;
   } catch {
     return null;
   }

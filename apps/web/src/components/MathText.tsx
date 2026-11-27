@@ -102,6 +102,17 @@ export const EquationBlock = memo(function EquationBlock({
   );
 });
 
+function shouldPromoteToDisplay(latex: string): boolean {
+  if (latex.length > 48) return true;
+  if (/\\(?:sum|prod|int|begin|displaystyle|lim|sup|inf)\b/.test(latex)) {
+    return true;
+  }
+  if (/\\frac\{/.test(latex) && latex.length > 26) {
+    return true;
+  }
+  return false;
+}
+
 export const MathText = memo(function MathText({
   text,
   terms,
@@ -121,10 +132,11 @@ export const MathText = memo(function MathText({
       if (idx > lastIndex) {
         out.push({ type: "text", value: text.slice(lastIndex, idx) });
       }
-      if (raw.startsWith("$$")) {
-        out.push({ type: "display-math", value: cleanLatex(raw) });
+      const cleaned = cleanLatex(raw);
+      if (raw.startsWith("$$") || shouldPromoteToDisplay(cleaned)) {
+        out.push({ type: "display-math", value: cleaned });
       } else {
-        out.push({ type: "inline-math", value: cleanLatex(raw) });
+        out.push({ type: "inline-math", value: cleaned });
       }
       lastIndex = idx + raw.length;
     }
@@ -148,8 +160,8 @@ export const MathText = memo(function MathText({
               key={idx}
               className={
                 part.type === "display-math"
-                  ? "my-2 block overflow-x-auto text-center"
-                  : "inline-block align-baseline"
+                  ? "my-3 block overflow-x-auto rounded-lg border border-borderSubtle/60 bg-surface/60 px-3.5 py-2.5 text-center"
+                  : "inline max-w-full align-baseline"
               }
               dangerouslySetInnerHTML={{ __html: html }}
             />
