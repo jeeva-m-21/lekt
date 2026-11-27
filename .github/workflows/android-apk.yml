@@ -54,7 +54,15 @@ jobs:
         run: |
           npx expo prebuild --platform android --clean
           echo "android.kotlinVersion=1.9.25" >> android/gradle.properties
-          sed -i 's/1\.9\.24/1.9.25/g' android/build.gradle android/gradle.properties || true
+          cat << 'EOF' >> android/build.gradle
+          allprojects {
+            tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              kotlinOptions {
+                freeCompilerArgs += ["-P", "plugin:androidx.compose.compiler.plugins.kotlin:suppressKotlinVersionCompatibilityCheck=1.9.24"]
+              }
+            }
+          }
+          EOF
 
       - name: Build Android Release APK
         working-directory: apps/mobile/android
