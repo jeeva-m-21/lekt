@@ -1,0 +1,500 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  Bookmark,
+  ChevronDown,
+  EyeOff,
+  FolderPlus,
+  Headphones,
+  Heart,
+  Pause,
+  Play,
+} from "lucide-react";
+import type { FeedItem } from "@lekt/shared";
+import { FigureLightbox } from "./FigureLightbox";
+
+const loggedDwellIds = new Set<string>();
+const DWELL_THRESHOLD_MS = 4000;
+
+type PmrcTab = "problem" | "method" | "results" | "limitations";
+
+const PMRC_TABS: ReadonlyArray<{ key: PmrcTab; label: string }> = [
+  { key: "problem", label: "Problem" },
+  { key: "method", label: "Method" },
+  { key: "results", label: "Results" },
+  { key: "limitations", label: "Caveats" },
+];
+
+interface PaperCardProps {
+  item: FeedItem;
+  isActive?: boolean;
+  isReading?: boolean;
+  liked: boolean;
+  bookmarked: boolean;
+  saved: boolean;
+  onActivate?: () => void;
+  onOpenReader: () => void;
+  onExpand?: () => void;
+  onDwell?: (dwellMs: number) => void;
+  onToggleLike: () => void;
+  onToggleBookmark: () => void;
+  onToggleSave: () => void;
+  onMuteTopic?: () => void;
+}
+
+export function PaperCard({
+  item,
+  isActive = false,
+  isReading = false,
+  liked,
+  bookmarked,
+  saved,
+  onActivate,
+  onOpenReader,
+  onExpand,
+  onDwell,
+  onToggleLike,
+  onToggleBookmark,
+  onToggleSave,
+  onMuteTopic,
+}: PaperCardProps) {
+  const { paper, card } = item;
+
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [activeTab, setActiveTab] = useState<PmrcTab>("problem");
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioElapsed, setAudioElapsed] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    if (loggedDwellIds.has(paper.id)) return;
+
+    let timerId: number | null = null;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting) {
+          if (!loggedDwellIds.has(paper.id) && timerId === null) {
+            timerId = window.setTimeout(() => {
+              timerId = null;
+              if (!loggedDwellIds.has(paper.id)) {
+                loggedDwellIds.add(paper.id);
+                onDwell?.(DWELL_THRESHOLD_MS);
+              }
+            }, DWELL_THRESHOLD_MS);
+          }
+        } else if (timerId !== null) {
+          window.clearTimeout(timerId);
+          timerId = null;
+        }
+      },
+      { threshold: 0.5 }
+    );
+
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [paper.id, onDwell]);
+
+  useEffect(() => {
+    if (!audioPlaying) return;
+    const interval = window.setInterval(() => {
+      setAudioElapsed((prev) => {
+        if (prev + 1 >= card.audio_duration_sec) {
+          setAudioPlaying(false);
+          return 0;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [audioPlaying, card.audio_duration_sec]);
+
+  const expandWithTab = (tab?: PmrcTab) => {
+    if (!expanded) {
+      onExpand?.();
+    }
+    setExpanded(true);
+    if (tab) {
+      setActiveTab(tab);
+    }
+  };
+
+  const handleCardKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement
+    ) {
+      return;
+    }
+    if (e.key === "1") {
+      expandWithTab("problem");
+    } else if (e.key === "2") {
+      expandWithTab("method");
+    } else if (e.key === "3") {
+      expandWithTab("results");
+    } else if (e.key === "4") {
+      expandWithTab("limitations");
+    }
+  };
+
+  const leadAuthor = paper.authors[0]?.name ?? "Unknown";
+  const authorSummary =
+    paper.authors.length > 1 ? `${leadAuthor} et al.` : leadAuthor;
+  const venueOrCat = paper.venue ?? paper.categories[0] ?? "arXiv";
+  const year = paper.published_at.slice(0, 4);
+  const primaryMetric = card.hook.highlight_metric ?? card.impact_badge;
+
+  const currentLayer = card[activeTab];
+  const bullets = currentLayer.bullets.slice(0, 3);
+  const audioProgressPct = Math.min(
+    100,
+    Math.round((audioElapsed / card.audio_duration_sec) * 100)
+  );
+
+  const formatSeconds = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+  };
+
+  return (
+    <>
+      <article
+        ref={cardRef}
+        tabIndex={0}
+        onFocus={onActivate}
+        onMouseEnter={onActivate}
+        onKeyDown={handleCardKeyDown}
+        aria-label={paper.title}
+        className={`group lekt-card rounded-2xl border px-5 py-5 focus:outline-none sm:px-6 ${
+          isReading
+            ? "border-accentSignal/35 bg-elevated/35"
+            : isActive
+              ? "border-textPrimary/15 bg-surface"
+              : "border-borderSubtle bg-surface hover:border-textPrimary/12"
+        }`}
+      >
+        {/* 1. Quiet Single-Line Metadata */}
+        <div className="flex items-center justify-between gap-3 text-[12px]">
+          <p className="truncate text-textMuted">
+            <span className="font-medium text-textSecondary">{venueOrCat}</span>
+            <span className="mx-1.5">·</span>
+            <span>{authorSummary}</span>
+            <span className="mx-1.5">·</span>
+            <span className="tabular-nums">{year}</span>
+          </p>
+
+          {primaryMetric && (
+            <span className="shrink-0 font-mono text-[11px] font-medium tabular-nums text-accentSignal">
+              {primaryMetric}
+            </span>
+          )}
+        </div>
+
+        {/* 2. Editorial Title (Click to open Reading Mode) */}
+        <h2 className="mt-2.5 max-w-[52ch]">
+          <button
+            type="button"
+            onClick={onOpenReader}
+            className="text-left font-display text-[21px] font-medium leading-[1.26] tracking-[-0.02em] text-textPrimary lekt-ease transition-colors hover:text-accentFocus sm:text-[22px]"
+          >
+            {paper.title}
+          </button>
+        </h2>
+
+        {/* 3. Clean 1–2 Sentence Hook (No boxes, no eyebrow clutter) */}
+        <p className="mt-2.5 max-w-[58ch] text-[15px] leading-[1.58] text-textSecondary">
+          {card.hook.text}
+        </p>
+
+        {/* 4. Progressive Disclosure: PMRC Breakdown (Hidden until expanded) */}
+        {expanded && (
+          <div className="mt-5 border-t border-borderSubtle pt-4">
+            {/* Segmented Pill Control */}
+            <div
+              role="tablist"
+              aria-label="Paper breakdown"
+              className="inline-flex rounded-lg bg-elevated p-1"
+            >
+              {PMRC_TABS.map((tab) => {
+                const selected = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`rounded-md px-2.5 py-1 text-[12px] font-medium lekt-ease transition-all duration-150 ${
+                      selected
+                        ? "bg-surface text-textPrimary shadow-sm"
+                        : "text-textMuted hover:text-textSecondary"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Clean Unboxed Bullet List */}
+            <ul className="mt-3.5 space-y-2.5">
+              {bullets.map((bullet, idx) => (
+                <li
+                  key={idx}
+                  className="max-w-[58ch] text-[14px] leading-[1.6] text-textSecondary"
+                >
+                  <span className="font-medium text-textPrimary">
+                    {bullet.lead}{" "}
+                  </span>
+                  <span>{bullet.text}</span>
+                  {bullet.chips.length > 0 && (
+                    <span className="ml-1.5 inline-flex flex-wrap gap-1 align-baseline">
+                      {bullet.chips.map((chip) => (
+                        <span
+                          key={chip}
+                          className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-textSecondary"
+                        >
+                          {chip}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            {/* Structured Metrics (Results tab only) */}
+            {activeTab === "results" && card.results.metrics.length > 0 && (
+              <div className="mt-3.5 flex flex-wrap gap-2">
+                {card.results.metrics.map((m, idx) => (
+                  <div
+                    key={`${m.dataset}-${m.metric}-${idx}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-borderSubtle bg-elevated/60 px-2 py-1 font-mono text-[11px] tabular-nums"
+                  >
+                    <span className="text-textMuted">{m.dataset}</span>
+                    <span className="font-medium text-semanticPass">
+                      {m.value}
+                    </span>
+                    {m.baseline && (
+                      <span className="text-textMuted">vs {m.baseline}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Real Hero Figure (Only rendered when an actual figure URL exists) */}
+            {card.key_figure_url && (
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(true)}
+                className="mt-4 block w-full overflow-hidden rounded-xl border border-borderSubtle bg-elevated text-left lekt-ease transition-opacity hover:opacity-95"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={card.key_figure_url}
+                  alt={card.key_figure_caption ?? paper.title}
+                  className="max-h-48 w-full object-cover"
+                />
+                {card.key_figure_caption && (
+                  <p className="px-3 py-2 font-mono text-[11px] text-textMuted">
+                    {card.key_figure_caption}
+                  </p>
+                )}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 5. Progressive Disclosure: Inline 60s Audio Scrubber (Hidden until clicked) */}
+        {audioOpen && (
+          <div className="mt-4 flex items-center gap-3 rounded-xl border border-borderSubtle bg-elevated/60 px-3 py-2.5">
+            <button
+              type="button"
+              onClick={() => setAudioPlaying((p) => !p)}
+              aria-label={audioPlaying ? "Pause audio brief" : "Play audio brief"}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-textPrimary text-canvas lekt-ease transition-transform duration-150 active:scale-[0.92]"
+            >
+              {audioPlaying ? (
+                <Pause className="h-3 w-3 fill-current" />
+              ) : (
+                <Play className="ml-0.5 h-3 w-3 fill-current" />
+              )}
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <div className="h-1 w-full overflow-hidden rounded-full bg-borderSubtle">
+                <div
+                  className="h-full rounded-full bg-accentSignal lekt-ease transition-all duration-300"
+                  style={{ width: `${audioProgressPct}%` }}
+                />
+              </div>
+            </div>
+
+            <span className="font-mono text-[11px] tabular-nums text-textMuted">
+              {formatSeconds(audioElapsed)} / {formatSeconds(card.audio_duration_sec)}
+            </span>
+          </div>
+        )}
+
+        {/* 6. Minimal Footer Strip */}
+        <div className="mt-4 flex items-center justify-between border-t border-borderSubtle pt-3.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenReader}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium lekt-ease transition-all duration-150 active:scale-[0.96] ${
+                isReading
+                  ? "bg-accentFocus/15 text-accentFocus"
+                  : "bg-elevated/70 text-textPrimary hover:bg-elevated"
+              }`}
+            >
+              <span>Read</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!expanded) {
+                  onExpand?.();
+                }
+                setExpanded((v) => !v);
+              }}
+              aria-expanded={expanded}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium lekt-ease transition-all duration-150 active:scale-[0.96] ${
+                expanded
+                  ? "bg-elevated text-textPrimary"
+                  : "text-textSecondary hover:bg-elevated/70 hover:text-textPrimary"
+              }`}
+            >
+              <span>Breakdown</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 lekt-ease transition-transform duration-200 ${
+                  expanded ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAudioOpen((v) => !v);
+                if (!audioOpen) setAudioPlaying(true);
+              }}
+              aria-pressed={audioOpen}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium lekt-ease transition-all duration-150 active:scale-[0.96] ${
+                audioOpen
+                  ? "bg-elevated text-accentSignal"
+                  : "text-textMuted hover:bg-elevated/70 hover:text-textPrimary"
+              }`}
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              <span className="font-mono text-[11px] tabular-nums">
+                {card.audio_duration_sec}s
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleLike}
+              aria-pressed={liked}
+              aria-label="Like paper"
+              title="Like"
+              className={`flex h-8 w-8 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
+                liked
+                  ? "text-accentSignal"
+                  : "text-textMuted hover:bg-elevated/70 hover:text-textPrimary"
+              }`}
+            >
+              <Heart className={`h-4 w-4 ${liked ? "fill-current" : ""}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleBookmark}
+              aria-pressed={bookmarked}
+              aria-label="Bookmark to reading queue"
+              title="Bookmark"
+              className={`flex h-8 w-8 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
+                bookmarked
+                  ? "text-accentFocus"
+                  : "text-textMuted hover:bg-elevated/70 hover:text-textPrimary"
+              }`}
+            >
+              <Bookmark
+                className={`h-4 w-4 ${bookmarked ? "fill-current" : ""}`}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleSave}
+              aria-pressed={saved}
+              aria-label="Save to library"
+              title="Save to library"
+              className={`flex h-8 w-8 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
+                saved
+                  ? "text-semanticPass"
+                  : "text-textMuted hover:bg-elevated/70 hover:text-textPrimary"
+              }`}
+            >
+              <FolderPlus className="h-4 w-4" />
+            </button>
+
+            {onMuteTopic && paper.categories[0] && (
+              <button
+                type="button"
+                onClick={onMuteTopic}
+                aria-label={`Mute ${paper.categories[0]} topic`}
+                title={`Mute ${paper.categories[0]}`}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-textMuted opacity-0 lekt-ease transition-all duration-150 hover:bg-elevated/70 hover:text-semanticWarn active:scale-[0.90] group-hover:opacity-100 focus-visible:opacity-100"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            {paper.oa_pdf_url && (
+              <a
+                href={paper.oa_pdf_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open PDF"
+                title="Open PDF"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-textMuted opacity-0 lekt-ease transition-all duration-150 hover:bg-elevated/70 hover:text-textPrimary active:scale-[0.90] group-hover:opacity-100 focus-visible:opacity-100"
+              >
+                <ArrowUpRight className="h-4 w-4" />
+              </a>
+            )}
+          </div>
+        </div>
+      </article>
+
+      {card.key_figure_url && (
+        <FigureLightbox
+          open={lightboxOpen}
+          title={paper.title}
+          caption={card.key_figure_caption ?? null}
+          figureUrl={card.key_figure_url}
+          impactBadge={card.hook.highlight_metric}
+          onClose={() => setLightboxOpen(false)}
+        />
+      )}
+    </>
+  );
+}

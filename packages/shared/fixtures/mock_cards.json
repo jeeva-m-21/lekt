@@ -1,0 +1,341 @@
+{
+  "items": [
+    {
+      "paper": {
+        "id": "11111111-1111-4111-8111-111111111101",
+        "arxiv_id": "2407.08608",
+        "doi": null,
+        "title": "FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision",
+        "authors": [
+          { "name": "Jay Shah", "affiliation": "Colfax Research" },
+          { "name": "Ganesh Bikshandi", "affiliation": "Meta" },
+          { "name": "Tri Dao", "affiliation": "Princeton / Together AI" }
+        ],
+        "categories": ["cs.LG", "cs.AR"],
+        "venue": "NeurIPS '24",
+        "published_at": "2024-07-11",
+        "read_time_minutes": 18,
+        "citation_count": 312,
+        "influential_citation_count": 48,
+        "oa_pdf_url": "https://arxiv.org/pdf/2407.08608",
+        "ar5iv_url": "https://ar5iv.labs.arxiv.org/html/2407.08608"
+      },
+      "card": {
+        "id": "22222222-2222-4222-8222-222222222201",
+        "paper_id": "11111111-1111-4111-8111-111111111101",
+        "impact_badge": "⚡ 1.5–2.0x H100 Speedup",
+        "hook": {
+          "text": "Overlaps Hopper WGMMA and TMA async hardware instructions with block quantization to reach 75% H100 FLOPs utilization in FP16 and 1.2 PFLOPs in FP8.",
+          "highlight_metric": "75% H100 MFU",
+          "citations": [
+            { "section": "Section 1", "quote": "reaches up to 740 TFLOPs/s (75% utilization) in FP16 and 1.2 PFLOPs/s in FP8" }
+          ]
+        },
+        "problem": {
+          "bullets": [
+            { "lead": "Hopper Underutilization:", "text": "FlashAttention-2 hits only ~35% FLOPs on H100 GPUs due to synchronous stalls.", "chips": ["35% MFU"] },
+            { "lead": "FP8 Quantization Error:", "text": "Naive FP8 attention suffers from outlier activations across heads.", "chips": ["2.6x higher RMSE"] }
+          ],
+          "citations": []
+        },
+        "method": {
+          "bullets": [
+            { "lead": "Warp-Specialized Asynchrony:", "text": "Producers issue TMA loads while consumers run WGMMA gemms concurrently.", "chips": ["Ping-Pong"] },
+            { "lead": "Intra-Warp Overlap:", "text": "Interleaves softmax exponential math with asynchronous tensor core ops.", "chips": [] },
+            { "lead": "Incoherent Processing:", "text": "Applies Hadamard transform + block-wise FP8 scaling to tame outliers.", "chips": ["FP8"] }
+          ],
+          "citations": []
+        },
+        "results": {
+          "bullets": [
+            { "lead": "FP16 Throughput:", "text": "1.5–2.0x faster than FlashAttention-2 across 512 to 16k sequence lengths.", "chips": ["740 TFLOPs/s"] },
+            { "lead": "FP8 Accuracy:", "text": "2.6x lower numerical error than standard per-tensor FP8 attention.", "chips": ["1.2 PFLOPs/s"] }
+          ],
+          "metrics": [
+            { "dataset": "H100 SXM5", "metric": "FP16 TFLOPs/s", "value": "740", "baseline": "400 (FA2)" },
+            { "dataset": "H100 SXM5", "metric": "FP8 PFLOPs/s", "value": "1.2", "baseline": "N/A" }
+          ],
+          "citations": []
+        },
+        "limitations": {
+          "bullets": [
+            { "lead": "Hardware Lock-in:", "text": "Relies on Hopper-specific TMA and WGMMA instructions; no Ampere/Ada gains.", "chips": ["SM90 only"] },
+            { "lead": "Backward Pass FP8:", "text": "FP8 backward stability still requires careful gradient scaling.", "chips": [] }
+          ],
+          "citations": []
+        },
+        "key_figure_url": null,
+        "key_figure_caption": "Fig 1: Producer-consumer warp specialization overlapping TMA memory transfers with WGMMA.",
+        "audio_script": "FlashAttention-3 fixes a major bottleneck on Nvidia H100 GPUs, where FlashAttention-2 only reached 35% utilization. By overlapping asynchronous TMA memory loads with tensor core math and adding block-wise FP8 Hadamard scaling, it hits 740 teraflops in FP16 and 1.2 petaflops in FP8 with 2.6x lower error.",
+        "audio_url": null,
+        "audio_duration_sec": 54,
+        "verification_status": "verified"
+      },
+      "user_state": { "liked": false, "bookmarked": false, "collection_ids": [] },
+      "ranking_meta": { "score": 0.94, "reason": "High velocity in cs.LG", "is_exploration": false }
+    },
+    {
+      "paper": {
+        "id": "11111111-1111-4111-8111-111111111102",
+        "arxiv_id": "2401.08541",
+        "doi": null,
+        "title": "Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads",
+        "authors": [
+          { "name": "Tianle Cai", "affiliation": "Princeton" },
+          { "name": "Yuhong Li", "affiliation": "UIUC" },
+          { "name": "Tri Dao", "affiliation": "Princeton" }
+        ],
+        "categories": ["cs.CL", "cs.LG"],
+        "venue": "ICML '24",
+        "published_at": "2024-01-16",
+        "read_time_minutes": 14,
+        "citation_count": 420,
+        "influential_citation_count": 72,
+        "oa_pdf_url": "https://arxiv.org/pdf/2401.08541",
+        "ar5iv_url": "https://ar5iv.labs.arxiv.org/html/2401.08541"
+      },
+      "card": {
+        "id": "22222222-2222-4222-8222-222222222202",
+        "paper_id": "11111111-1111-4111-8111-111111111102",
+        "impact_badge": "↑ 2.2–2.8x Decode Speed",
+        "hook": {
+          "text": "Eliminates the separate draft model in speculative decoding by attaching lightweight parallel prediction heads directly to the frozen base LLM.",
+          "highlight_metric": "2.8x speedup",
+          "citations": []
+        },
+        "problem": {
+          "bullets": [
+            { "lead": "Draft Model Friction:", "text": "Standard speculative decoding requires hosting and aligning a second smaller model.", "chips": ["2 models"] },
+            { "lead": "Memory Bandwidth Bound:", "text": "Autoregressive decoding generates only 1 token per forward pass.", "chips": [] }
+          ],
+          "citations": []
+        },
+        "method": {
+          "bullets": [
+            { "lead": "Multi-Head Prediction:", "text": "Adds k small MLP heads on top of the last hidden state to predict t+1..t+k.", "chips": ["4 heads"] },
+            { "lead": "Tree Attention Verification:", "text": "Verifies multiple candidate continuations in a single parallel forward pass.", "chips": [] }
+          ],
+          "citations": []
+        },
+        "results": {
+          "bullets": [
+            { "lead": "Wall-Clock Speedup:", "text": "Achieves 2.2x to 2.8x speedup on Vicuna-7B/13B/33B with zero quality loss.", "chips": ["2.8x", "0% loss"] },
+            { "lead": "Low Training Cost:", "text": "Medusa-1 trains in ~5 hours on a single A100 with frozen base weights.", "chips": ["1x A100"] }
+          ],
+          "metrics": [
+            { "dataset": "MT-Bench (Vicuna-7B)", "metric": "Speedup", "value": "2.35x", "baseline": "1.0x" }
+          ],
+          "citations": []
+        },
+        "limitations": {
+          "bullets": [
+            { "lead": "Batch Size Scaling:", "text": "Speedup diminishes at large serving batch sizes where compute saturates.", "chips": ["Batch=1–8"] }
+          ],
+          "citations": []
+        },
+        "key_figure_url": null,
+        "key_figure_caption": "Fig 1: Medusa parallel decoding heads + tree-based attention mask verification.",
+        "audio_script": "Medusa simplifies speculative decoding by removing the separate draft model. Instead, it attaches four lightweight MLP heads to the base LLM's final hidden state and verifies candidate trees in one pass, delivering up to 2.8x faster decoding.",
+        "audio_url": null,
+        "audio_duration_sec": 48,
+        "verification_status": "verified"
+      },
+      "user_state": { "liked": true, "bookmarked": false, "collection_ids": [] },
+      "ranking_meta": { "score": 0.91, "reason": "Matches 'Edge Speculative Decoding'", "is_exploration": false }
+    },
+    {
+      "paper": {
+        "id": "11111111-1111-4111-8111-111111111103",
+        "arxiv_id": "2408.03314",
+        "doi": null,
+        "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+        "authors": [
+          { "name": "Charlie Snell", "affiliation": "UC Berkeley" },
+          { "name": "Jaehoon Lee", "affiliation": "Google DeepMind" },
+          { "name": "Aviral Kumar", "affiliation": "Google DeepMind" }
+        ],
+        "categories": ["cs.LG", "cs.CL"],
+        "venue": "ICLR '25",
+        "published_at": "2024-08-06",
+        "read_time_minutes": 22,
+        "citation_count": 510,
+        "influential_citation_count": 94,
+        "oa_pdf_url": "https://arxiv.org/pdf/2408.03314",
+        "ar5iv_url": "https://ar5iv.labs.arxiv.org/html/2408.03314"
+      },
+      "card": {
+        "id": "22222222-2222-4222-8222-222222222203",
+        "paper_id": "11111111-1111-4111-8111-111111111103",
+        "impact_badge": "⚡ 4x Compute Efficiency",
+        "hook": {
+          "text": "Compute-optimal test-time search lets a smaller LLM beat a 14x larger model on MATH when FLOP budgets are matched.",
+          "highlight_metric": "Beats 14x larger model",
+          "citations": []
+        },
+        "problem": {
+          "bullets": [
+            { "lead": "Uniform Sampling Waste:", "text": "Best-of-N wastes compute on easy prompts and fails on hard multi-step reasoning.", "chips": [] }
+          ],
+          "citations": []
+        },
+        "method": {
+          "bullets": [
+            { "lead": "Difficulty-Adaptive Allocation:", "text": "Routes easy questions to revision and hard ones to Process Reward Model (PRM) beam search.", "chips": ["PRM"] }
+          ],
+          "citations": []
+        },
+        "results": {
+          "bullets": [
+            { "lead": "4x FLOP Savings:", "text": "Matches Best-of-N MATH accuracy using 4x less test-time compute.", "chips": ["4x fewer FLOPs"] }
+          ],
+          "metrics": [
+            { "dataset": "MATH", "metric": "Pass@1", "value": "58.4%", "baseline": "51.2%" }
+          ],
+          "citations": []
+        },
+        "limitations": {
+          "bullets": [
+            { "lead": "Verifier Dependence:", "text": "Gains hinge on having a strong domain-specific PRM verifier.", "chips": ["Math/Code"] }
+          ],
+          "citations": []
+        },
+        "key_figure_url": null,
+        "key_figure_caption": "Fig 1: Test-time compute allocation frontier vs. pretraining parameter scaling.",
+        "audio_script": "This paper proves that adaptive test-time compute—routing hard prompts to Process Reward Model tree search—can outperform a model 14 times larger at matched FLOPs.",
+        "audio_url": null,
+        "audio_duration_sec": 50,
+        "verification_status": "verified"
+      },
+      "user_state": { "liked": false, "bookmarked": true, "collection_ids": [] },
+      "ranking_meta": { "score": 0.89, "reason": "Trending in cs.LG", "is_exploration": false }
+    },
+    {
+      "paper": {
+        "id": "11111111-1111-4111-8111-111111111104",
+        "arxiv_id": "2405.04434",
+        "doi": null,
+        "title": "DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model",
+        "authors": [
+          { "name": "DeepSeek-AI", "affiliation": "DeepSeek" }
+        ],
+        "categories": ["cs.CL"],
+        "venue": "arXiv Preprint",
+        "published_at": "2024-05-07",
+        "read_time_minutes": 25,
+        "citation_count": 680,
+        "influential_citation_count": 110,
+        "oa_pdf_url": "https://arxiv.org/pdf/2405.04434",
+        "ar5iv_url": "https://ar5iv.labs.arxiv.org/html/2405.04434"
+      },
+      "card": {
+        "id": "22222222-2222-4222-8222-222222222204",
+        "paper_id": "11111111-1111-4111-8111-111111111104",
+        "impact_badge": "⚡ -93.3% KV Cache",
+        "hook": {
+          "text": "Multi-Head Latent Attention (MLA) compresses the KV cache into a low-rank latent vector, cutting inference memory by 93.3% while boosting throughput 5.76x.",
+          "highlight_metric": "-93.3% KV Cache",
+          "citations": []
+        },
+        "problem": {
+          "bullets": [
+            { "lead": "KV Cache Bottleneck:", "text": "Long-context serving is memory-bound by huge per-token key-value tensors.", "chips": [] }
+          ],
+          "citations": []
+        },
+        "method": {
+          "bullets": [
+            { "lead": "Low-Rank KV Compression:", "text": "Projects K and V jointly into a compact latent vector absorbed into W_Q/W_O at inference.", "chips": ["MLA"] }
+          ],
+          "citations": []
+        },
+        "results": {
+          "bullets": [
+            { "lead": "5.76x Max Throughput:", "text": "236B MoE (21B active) achieves 5.76x higher generation throughput than DeepSeek-67B.", "chips": ["5.76x"] }
+          ],
+          "metrics": [
+            { "dataset": "Serving (128k)", "metric": "KV Cache", "value": "6.7%", "baseline": "100%" }
+          ],
+          "citations": []
+        },
+        "limitations": {
+          "bullets": [
+            { "lead": "RoPE Decoupling:", "text": "Requires decoupled rotary embeddings that add architectural complexity.", "chips": [] }
+          ],
+          "citations": []
+        },
+        "key_figure_url": null,
+        "key_figure_caption": "Fig 2: Multi-Head Latent Attention (MLA) vs. MHA, GQA, and MQA.",
+        "audio_script": "DeepSeek-V2 introduces Multi-Head Latent Attention, compressing keys and values into a shared low-rank latent vector that cuts KV-cache size by 93.3%.",
+        "audio_url": null,
+        "audio_duration_sec": 52,
+        "verification_status": "verified"
+      },
+      "user_state": { "liked": false, "bookmarked": false, "collection_ids": [] },
+      "ranking_meta": { "score": 0.88, "reason": "High impact in efficient inference", "is_exploration": false }
+    },
+    {
+      "paper": {
+        "id": "11111111-1111-4111-8111-111111111105",
+        "arxiv_id": "2405.21060",
+        "doi": null,
+        "title": "Transformers are SSMs: Generalized Models and Efficient Algorithms Through Structured State Space Duality",
+        "authors": [
+          { "name": "Tri Dao", "affiliation": "Princeton" },
+          { "name": "Albert Gu", "affiliation": "CMU" }
+        ],
+        "categories": ["cs.LG"],
+        "venue": "ICML '24",
+        "published_at": "2024-05-31",
+        "read_time_minutes": 26,
+        "citation_count": 490,
+        "influential_citation_count": 81,
+        "oa_pdf_url": "https://arxiv.org/pdf/2405.21060",
+        "ar5iv_url": "https://ar5iv.labs.arxiv.org/html/2405.21060"
+      },
+      "card": {
+        "id": "22222222-2222-4222-8222-222222222205",
+        "paper_id": "11111111-1111-4111-8111-111111111105",
+        "impact_badge": "↑ 2–8x Faster Training",
+        "hook": {
+          "text": "Structured State Space Duality proves selective SSMs and linear attention are mathematically dual, enabling Mamba-2 to train 2–8x faster on tensor cores.",
+          "highlight_metric": "2–8x faster",
+          "citations": []
+        },
+        "problem": {
+          "bullets": [
+            { "lead": "Scan Hardware Gap:", "text": "Mamba-1 associative scans underutilize GPU tensor core matrix multipliers.", "chips": [] }
+          ],
+          "citations": []
+        },
+        "method": {
+          "bullets": [
+            { "lead": "SSD Block Decomposition:", "text": "Splits sequences into blocks computed via fast matmuls plus linear recurrent states.", "chips": ["Matmul-friendly"] }
+          ],
+          "citations": []
+        },
+        "results": {
+          "bullets": [
+            { "lead": "Superior Scaling:", "text": "Mamba-2 matches or beats Transformer++ on Pile perplexity with 8x larger state.", "chips": ["8x state"] }
+          ],
+          "metrics": [],
+          "citations": []
+        },
+        "limitations": {
+          "bullets": [
+            { "lead": "In-Context Recall:", "text": "Pure SSMs still trail full attention on exact needle-in-haystack copying.", "chips": ["Hybrid helps"] }
+          ],
+          "citations": []
+        },
+        "key_figure_url": null,
+        "key_figure_caption": "Fig 1: State Space Duality bridging linear attention and structured SSMs.",
+        "audio_script": "Mamba-2 unifies state space models and linear attention through State Space Duality, turning slow scans into tensor-core matrix multiplications that train 2 to 8 times faster.",
+        "audio_url": null,
+        "audio_duration_sec": 49,
+        "verification_status": "verified"
+      },
+      "user_state": { "liked": false, "bookmarked": false, "collection_ids": [] },
+      "ranking_meta": { "score": 0.85, "reason": "Adjacent architecture breakthrough", "is_exploration": true }
+    }
+  ],
+  "next_cursor": null
+}

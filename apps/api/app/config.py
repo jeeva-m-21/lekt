@@ -1,0 +1,30 @@
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    database_url: str = "postgresql+asyncpg://lekt:lekt_dev_password@localhost:5432/lekt"
+    standalone_dev_mode: bool = False
+    db_fallback_to_mock: bool = True
+    jwt_secret: str | None = None
+    cors_origins: list[str] = ["http://localhost:3000"]
+    mock_cards_path: Path = (
+        Path(__file__).resolve().parents[3]
+        / "packages"
+        / "shared"
+        / "fixtures"
+        / "mock_cards.json"
+    )
+
+    arxiv_oai_url: str = "https://export.arxiv.org/oai2"
+    arxiv_crawl_delay_seconds: float = 3.0
+    arxiv_categories: list[str] = ["cs.AI", "cs.LG", "cs.CL"]
+
+
+settings = Settings()

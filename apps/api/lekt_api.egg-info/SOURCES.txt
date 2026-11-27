@@ -1,0 +1,6 @@
+pyproject.toml
+lekt_api.egg-info/PKG-INFO
+lekt_api.egg-info/SOURCES.txt
+lekt_api.egg-info/dependency_links.txt
+lekt_api.egg-info/requires.txt
+lekt_api.egg-info/top_level.txt

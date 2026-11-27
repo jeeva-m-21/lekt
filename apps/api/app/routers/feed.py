@@ -1,0 +1,396 @@
+import re
+from datetime import date
+from typing import Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.database import get_db
+from app.models import FeedQuery, Paper, PaperCard, User
+from app.routers.interactions import DEFAULT_DEV_USER_ID
+from app.routers.queries import get_memory_query
+from app.schemas import (
+    Author,
+    CardLayer,
+    FeedItem,
+    FeedQueryFilters,
+    FeedResponse,
+    Hook,
+    PaperCardContent,
+    PaperMeta,
+    RankingMeta,
+    ResultsLayer,
+    UserPaperState,
+)
+from app.services.enrichment import compute_fallback_embedding, normalize_vector
+from app.services.mock_feed import load_mock_feed, paginate_mock_feed
+from app.services.ranking import (
+    apply_mmr_and_exploration,
+    cosine_similarity,
+    reciprocal_rank_fusion,
+    score_paper,
+)
+from app.services.taste_updater import get_memory_query_taste, get_memory_user_taste
+
+router = APIRouter(prefix="/v1", tags=["feed"])
+
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _parse_offset(cursor: str | None) -> int:
+    if cursor is None:
+        return 0
+    try:
+        return max(0, int(cursor))
+    except ValueError:
+        return 0
+
+
+def _age_days_from_iso(published_at: str | date, reference_date: date | None = None) -> float:
+    ref = reference_date or date.today()
+    if isinstance(published_at, date):
+        pub = published_at
+    else:
+        try:
+            pub = date.fromisoformat(str(published_at)[:10])
+        except ValueError:
+            return 30.0
+    return max(0.0, float((ref - pub).days))
+
+
+def _lexical_overlap(query_text: str, doc_text: str) -> float:
+    q_tokens = set(_WORD_RE.findall(query_text.lower()))
+    if not q_tokens:
+        return 0.0
+    d_tokens = set(_WORD_RE.findall(doc_text.lower()))
+    if not d_tokens:
+        return 0.0
+    return len(q_tokens & d_tokens) / len(q_tokens)
+
+
+def _blend_target_vector(
+    query_vec: list[float] | None,
+    taste_vec: list[float] | None,
+) -> list[float] | None:
+    if query_vec and taste_vec and len(query_vec) == len(taste_vec):
+        blended = [0.65 * q + 0.35 * t for q, t in zip(query_vec, taste_vec)]
+        return normalize_vector(blended)
+    return query_vec or taste_vec
+
+
+def _passes_filters(
+    categories: list[str],
+    published_at: str | date,
+    oa_pdf_url: Any,
+    filters: FeedQueryFilters | None,
+) -> bool:
+    if filters is None:
+        return True
+    if filters.categories:
+        if not any(cat in filters.categories for cat in categories):
+            return False
+    if filters.min_year is not None:
+        try:
+            year = (
+                published_at.year
+                if isinstance(published_at, date)
+                else int(str(published_at)[:4])
+            )
+            if year < filters.min_year:
+                return False
+        except ValueError:
+            pass
+    if filters.oa_only and not oa_pdf_url:
+        return False
+    return True
+
+
+def _build_reason(
+    mode: str,
+    is_exploration: bool,
+    query_title: str | None,
+    has_taste: bool,
+) -> str:
+    if is_exploration:
+        if query_title:
+            return f"Adjacent exploration for '{query_title}'"
+        return f"Adjacent exploration pick ({mode})"
+    if query_title:
+        return f"Matches '{query_title}' · {mode} mode"
+    if has_taste:
+        return f"Personalized for your taste · {mode} mode"
+    return f"Ranked for {mode} mode"
+
+
+def _rank_feed_items(
+    items: list[FeedItem],
+    embeddings: dict[UUID, list[float]],
+    doc_texts: dict[UUID, str],
+    mode: str,
+    query_text: str | None = None,
+    query_title: str | None = None,
+    query_vec: list[float] | None = None,
+    taste_vec: list[float] | None = None,
+) -> list[FeedItem]:
+    if not items:
+        return []
+
+    target_vec = _blend_target_vector(query_vec, taste_vec)
+
+    lexical_scored: list[tuple[UUID, float]] = []
+    vector_scored: list[tuple[UUID, float]] = []
+    bm25_map: dict[UUID, float] = {}
+    sim_map: dict[UUID, float] = {}
+
+    for item in items:
+        pid = item.paper.id
+        doc_text = doc_texts.get(pid, item.paper.title)
+        bm25 = _lexical_overlap(query_text, doc_text) if query_text else 0.5
+        bm25_map[pid] = bm25
+        lexical_scored.append((pid, bm25))
+
+        p_vec = embeddings.get(pid)
+        if target_vec is not None and p_vec is not None:
+            raw_cos = cosine_similarity(target_vec, p_vec)
+            sem_sim = max(0.0, min(1.0, (raw_cos + 1.0) / 2.0))
+        else:
+            sem_sim = 0.5
+        sim_map[pid] = sem_sim
+        vector_scored.append((pid, sem_sim))
+
+    lexical_ids = [pid for pid, _ in sorted(lexical_scored, key=lambda x: x[1], reverse=True)]
+    vector_ids = [pid for pid, _ in sorted(vector_scored, key=lambda x: x[1], reverse=True)]
+    rrf_scores = reciprocal_rank_fusion(lexical_ids, vector_ids)
+    max_rrf = max(rrf_scores.values()) if rrf_scores else 1.0
+
+    candidates: list[dict[str, Any]] = []
+    for item in items:
+        pid = item.paper.id
+        base_score = score_paper(
+            semantic_sim=sim_map[pid],
+            bm25_norm=bm25_map[pid],
+            citation_count=item.paper.citation_count,
+            influential_count=item.paper.influential_citation_count,
+            age_days=_age_days_from_iso(item.paper.published_at),
+            mode=mode,
+        )
+        rrf_norm = (rrf_scores.get(pid, 0.0) / max_rrf) if max_rrf > 0 else 0.0
+        combined = 0.80 * base_score + 0.20 * rrf_norm
+        candidates.append(
+            {
+                "item": item,
+                "score": combined,
+                "embedding": embeddings.get(pid),
+            }
+        )
+
+    diversified = apply_mmr_and_exploration(candidates, lambda_mmr=0.80, exploration_rate=0.15)
+    has_taste = taste_vec is not None
+
+    ranked_items: list[FeedItem] = []
+    for entry in diversified:
+        orig: FeedItem = entry["item"]
+        is_exp = bool(entry.get("is_exploration", False))
+        reason = _build_reason(
+            mode=mode,
+            is_exploration=is_exp,
+            query_title=query_title,
+            has_taste=has_taste,
+        )
+        ranked_items.append(
+            orig.model_copy(
+                update={
+                    "ranking_meta": RankingMeta(
+                        score=round(float(entry["score"]), 4),
+                        reason=reason,
+                        is_exploration=is_exp,
+                    )
+                }
+            )
+        )
+    return ranked_items
+
+
+def _serve_mock_feed(
+    query_id: UUID | None,
+    cursor: str | None,
+    limit: int,
+    mode: str,
+) -> FeedResponse:
+    query_ctx = get_memory_query(query_id) if query_id is not None else None
+    taste_vec = (
+        (get_memory_query_taste(query_id) if query_id is not None else None)
+        or get_memory_user_taste(DEFAULT_DEV_USER_ID)
+    )
+
+    if query_ctx is None and mode == "balanced" and taste_vec is None:
+        return paginate_mock_feed(cursor=cursor, limit=limit)
+
+    full_feed = load_mock_feed()
+    query_out = query_ctx[0] if query_ctx is not None else None
+    query_vec = query_ctx[1] if query_ctx is not None else None
+    filters = query_out.filters if query_out is not None else None
+
+    filtered = [
+        item
+        for item in full_feed.items
+        if _passes_filters(
+            categories=item.paper.categories,
+            published_at=item.paper.published_at,
+            oa_pdf_url=item.paper.oa_pdf_url,
+            filters=filters,
+        )
+    ]
+
+    embeddings: dict[UUID, list[float]] = {}
+    doc_texts: dict[UUID, str] = {}
+    for item in filtered:
+        text = f"{item.paper.title} {item.card.hook.text} {' '.join(item.paper.categories)}"
+        doc_texts[item.paper.id] = text
+        embeddings[item.paper.id] = compute_fallback_embedding(text)
+
+    ranked = _rank_feed_items(
+        items=filtered,
+        embeddings=embeddings,
+        doc_texts=doc_texts,
+        mode=mode,
+        query_text=query_out.query_text if query_out else None,
+        query_title=query_out.title if query_out else None,
+        query_vec=query_vec,
+        taste_vec=taste_vec,
+    )
+
+    offset = _parse_offset(cursor)
+    sliced = ranked[offset : offset + limit]
+    next_offset = offset + len(sliced)
+    next_cursor = str(next_offset) if next_offset < len(ranked) else None
+    return FeedResponse(items=sliced, next_cursor=next_cursor)
+
+
+def _row_to_feed_item(paper: Paper, card: PaperCard) -> FeedItem:
+    return FeedItem(
+        paper=PaperMeta(
+            id=paper.id,
+            arxiv_id=paper.arxiv_id,
+            doi=paper.doi,
+            title=paper.title,
+            authors=[Author.model_validate(a) for a in paper.authors],
+            categories=list(paper.categories),
+            venue=paper.venue,
+            published_at=paper.published_at.isoformat(),
+            citation_count=paper.citation_count,
+            influential_citation_count=paper.influential_citation_count,
+            oa_pdf_url=paper.oa_pdf_url,
+            ar5iv_url=paper.ar5iv_url,
+        ),
+        card=PaperCardContent(
+            id=card.id,
+            paper_id=card.paper_id,
+            hook=Hook.model_validate(card.hook),
+            problem=CardLayer.model_validate(card.problem),
+            method=CardLayer.model_validate(card.method),
+            results=ResultsLayer.model_validate(card.results),
+            limitations=CardLayer.model_validate(card.limitations),
+            key_figure_url=card.key_figure_url,
+            key_figure_caption=card.key_figure_caption,
+            audio_script=card.audio_script,
+            audio_url=card.audio_url,
+            verification_status=card.verification_status,
+        ),
+        user_state=UserPaperState(),
+        ranking_meta=RankingMeta(
+            score=1.0,
+            reason="Recent in your feed",
+            is_exploration=False,
+        ),
+    )
+
+
+@router.get("/feed", response_model=FeedResponse)
+async def get_feed(
+    query_id: UUID | None = None,
+    cursor: str | None = None,
+    limit: int = Query(default=15, ge=1, le=50),
+    mode: Literal["trending", "balanced", "deep"] = "balanced",
+    db: AsyncSession | None = Depends(get_db),
+) -> FeedResponse:
+    """Return ranked paper cards for the feed, falling back to mock_cards.json when empty/dev."""
+    if db is None:
+        return _serve_mock_feed(query_id=query_id, cursor=cursor, limit=limit, mode=mode)
+
+    offset = _parse_offset(cursor)
+
+    try:
+        stmt = (
+            select(Paper, PaperCard)
+            .join(PaperCard, PaperCard.paper_id == Paper.id)
+            .order_by(Paper.published_at.desc(), Paper.id.desc())
+            .limit(200)
+        )
+        result = await db.execute(stmt)
+        rows = result.all()
+
+        fq_row: FeedQuery | None = None
+        if query_id is not None:
+            fq_row = await db.get(FeedQuery, query_id)
+        user_row = await db.get(User, DEFAULT_DEV_USER_ID)
+    except (SQLAlchemyError, OSError):
+        if settings.db_fallback_to_mock:
+            return _serve_mock_feed(query_id=query_id, cursor=cursor, limit=limit, mode=mode)
+        raise
+
+    if not rows and offset == 0 and settings.db_fallback_to_mock:
+        return _serve_mock_feed(query_id=query_id, cursor=cursor, limit=limit, mode=mode)
+
+    filters = (
+        FeedQueryFilters.model_validate(fq_row.filters or {})
+        if fq_row is not None
+        else None
+    )
+    items: list[FeedItem] = []
+    embeddings: dict[UUID, list[float]] = {}
+    doc_texts: dict[UUID, str] = {}
+
+    for paper, card in rows:
+        if not _passes_filters(
+            categories=list(paper.categories),
+            published_at=paper.published_at,
+            oa_pdf_url=paper.oa_pdf_url,
+            filters=filters,
+        ):
+            continue
+        feed_item = _row_to_feed_item(paper, card)
+        items.append(feed_item)
+        text = f"{paper.title} {paper.abstract}"
+        doc_texts[paper.id] = text
+        embeddings[paper.id] = (
+            list(paper.embedding)
+            if paper.embedding is not None
+            else compute_fallback_embedding(text)
+        )
+
+    query_vec = list(fq_row.query_embedding) if fq_row and fq_row.query_embedding is not None else None
+    taste_vec = (
+        (list(fq_row.taste_vector) if fq_row and fq_row.taste_vector is not None else None)
+        or (list(user_row.global_taste_vector) if user_row and user_row.global_taste_vector is not None else None)
+    )
+
+    ranked = _rank_feed_items(
+        items=items,
+        embeddings=embeddings,
+        doc_texts=doc_texts,
+        mode=mode,
+        query_text=fq_row.query_text if fq_row else None,
+        query_title=fq_row.title if fq_row else None,
+        query_vec=query_vec,
+        taste_vec=taste_vec,
+    )
+
+    sliced = ranked[offset : offset + limit]
+    next_offset = offset + len(sliced)
+    next_cursor = str(next_offset) if next_offset < len(ranked) else None
+    return FeedResponse(items=sliced, next_cursor=next_cursor)

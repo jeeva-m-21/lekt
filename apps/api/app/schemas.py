@@ -1,0 +1,222 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, HttpUrl
+
+
+class CitationSpan(BaseModel):
+    section: str
+    quote: str
+
+
+class MetricChip(BaseModel):
+    dataset: str
+    metric: str
+    value: str
+    baseline: str | None = None
+
+
+class LayerBullet(BaseModel):
+    lead: str
+    text: str
+    chips: list[str] = Field(default_factory=list)
+
+
+class CardLayer(BaseModel):
+    bullets: list[LayerBullet] = Field(max_length=3)
+    citations: list[CitationSpan] = Field(default_factory=list)
+
+
+class ResultsLayer(CardLayer):
+    metrics: list[MetricChip] = Field(default_factory=list)
+
+
+class Hook(BaseModel):
+    text: str
+    highlight_metric: str | None = None
+    citations: list[CitationSpan] = Field(default_factory=list)
+
+
+class Author(BaseModel):
+    name: str
+    affiliation: str | None = None
+
+
+class PaperMeta(BaseModel):
+    id: UUID
+    arxiv_id: str | None = None
+    doi: str | None = None
+    title: str
+    authors: list[Author]
+    categories: list[str]
+    venue: str | None = None
+    published_at: str
+    read_time_minutes: int = Field(default=12, gt=0)
+    citation_count: int = Field(default=0, ge=0)
+    influential_citation_count: int = Field(default=0, ge=0)
+    oa_pdf_url: HttpUrl | None = None
+    ar5iv_url: HttpUrl | None = None
+
+
+class PaperCardContent(BaseModel):
+    id: UUID
+    paper_id: UUID
+    impact_badge: str | None = None
+    hook: Hook
+    problem: CardLayer
+    method: CardLayer
+    results: ResultsLayer
+    limitations: CardLayer
+    key_figure_url: str | None = None
+    key_figure_caption: str | None = None
+    audio_script: str
+    audio_url: str | None = None
+    audio_duration_sec: int = Field(default=58, gt=0)
+    verification_status: Literal["verified", "repaired", "abstract_only_fallback"]
+
+
+class UserPaperState(BaseModel):
+    liked: bool = False
+    bookmarked: bool = False
+    collection_ids: list[UUID] = Field(default_factory=list)
+
+
+class RankingMeta(BaseModel):
+    score: float
+    reason: str
+    is_exploration: bool = False
+
+
+class FeedItem(BaseModel):
+    paper: PaperMeta
+    card: PaperCardContent
+    user_state: UserPaperState
+    ranking_meta: RankingMeta
+
+
+class FeedResponse(BaseModel):
+    items: list[FeedItem]
+    next_cursor: str | None = None
+
+
+InteractionType = Literal[
+    "like",
+    "unlike",
+    "bookmark",
+    "unbookmark",
+    "save",
+    "unsave",
+    "expand",
+    "dwell",
+    "skip",
+]
+
+
+class InteractionEvent(BaseModel):
+    id: UUID
+    paper_id: UUID
+    feed_query_id: UUID | None = None
+    interaction_type: InteractionType
+    dwell_ms: int | None = Field(default=None, ge=0)
+    client_ts: datetime
+
+
+class InteractionBatchRequest(BaseModel):
+    device_id: str = Field(min_length=1)
+    events: list[InteractionEvent] = Field(min_length=1)
+
+
+class InteractionBatchResponse(BaseModel):
+    accepted: int
+    duplicates: int
+    total: int
+
+
+class FeedQueryFilters(BaseModel):
+    categories: list[str] = Field(default_factory=list)
+    min_year: int | None = None
+    oa_only: bool = True
+
+
+class FeedQueryCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    query_text: str = Field(min_length=2, max_length=500)
+    filters: FeedQueryFilters = Field(default_factory=FeedQueryFilters)
+
+
+class FeedQueryOut(BaseModel):
+    id: UUID
+    title: str
+    query_text: str
+    filters: FeedQueryFilters = Field(default_factory=FeedQueryFilters)
+    is_active: bool = True
+    created_at: datetime
+    updated_at: datetime
+
+
+class CollectionCreate(BaseModel):
+    id: UUID | None = None
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class CollectionItemUpsert(BaseModel):
+    paper_id: UUID
+    note_markdown: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class CollectionItemOut(BaseModel):
+    collection_id: UUID
+    paper_id: UUID
+    note_markdown: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    added_at: datetime
+    updated_at: datetime
+
+
+class CollectionOut(BaseModel):
+    id: UUID
+    name: str
+    description: str | None = None
+    updated_at: datetime
+    items: list[CollectionItemOut] = Field(default_factory=list)
+
+
+class CollectionsListResponse(BaseModel):
+    collections: list[CollectionOut]
+    paper_collections: dict[UUID, list[UUID]] = Field(default_factory=dict)
+
+
+class SyncCollectionOut(BaseModel):
+    id: UUID
+    name: str
+    description: str | None = None
+    is_deleted: bool = False
+    updated_at: datetime
+
+
+class SyncCollectionItemOut(BaseModel):
+    collection_id: UUID
+    paper_id: UUID
+    note_markdown: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    added_at: datetime
+    is_deleted: bool = False
+    updated_at: datetime
+
+
+class SyncPaperStateOut(BaseModel):
+    paper_id: UUID
+    liked: bool = False
+    bookmarked: bool = False
+    updated_at: datetime
+
+
+class SyncDeltaResponse(BaseModel):
+    server_ts: datetime
+    collections: list[SyncCollectionOut] = Field(default_factory=list)
+    collection_items: list[SyncCollectionItemOut] = Field(default_factory=list)
+    feed_queries: list[FeedQueryOut] = Field(default_factory=list)
+    paper_states: list[SyncPaperStateOut] = Field(default_factory=list)

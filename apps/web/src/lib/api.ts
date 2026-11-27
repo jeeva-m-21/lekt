@@ -1,0 +1,319 @@
+import type { FeedItem, InteractionType } from "@lekt/shared";
+
+const DEFAULT_API_URL = "http://127.0.0.1:8001";
+const DEVICE_ID_STORAGE_KEY = "lekt-device-id";
+
+export type RankingMode = "trending" | "balanced" | "deep";
+
+export interface CollectionRecord {
+  id: string;
+  name: string;
+  item_count?: number;
+}
+
+export interface FocusQueryFilters {
+  categories?: string[];
+  min_year?: number;
+  oa_only?: boolean;
+}
+
+export interface FocusQueryRecord {
+  id: string;
+  title: string;
+  query_text: string;
+  filters?: FocusQueryFilters;
+}
+
+export interface CreateQueryPayload {
+  title: string;
+  query_text: string;
+  filters?: FocusQueryFilters;
+}
+
+export function getApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+  const base = configured && configured.length > 0 ? configured : DEFAULT_API_URL;
+  return base.replace(/\/$/, "");
+}
+
+function generateUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function getDeviceId(): string {
+  if (typeof window === "undefined") {
+    return "lekt-ssr-device";
+  }
+  try {
+    const existing = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing && existing.trim().length > 0) {
+      return existing;
+    }
+    const created = generateUuid();
+    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return "lekt-web-device";
+  }
+}
+
+export async function sendInteraction(
+  paperId: string,
+  interactionType: InteractionType,
+  options?: { feedQueryId?: string | null; dwellMs?: number | null }
+): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${getApiBaseUrl()}/v1/interactions/batch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        device_id: getDeviceId(),
+        events: [
+          {
+            id: generateUuid(),
+            paper_id: paperId,
+            feed_query_id: options?.feedQueryId ?? null,
+            interaction_type: interactionType,
+            dwell_ms: options?.dwellMs ?? null,
+            client_ts: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+    window.clearTimeout(timeout);
+    return res.ok;
+  } catch {
+    // Fail silently so optimistic UI continues working offline
+    return false;
+  }
+}
+
+export async function fetchCollections(): Promise<CollectionRecord[] | null> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${getApiBaseUrl()}/v1/collections`, {
+      method: "GET",
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    window.clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    if (Array.isArray(data)) {
+      return data.filter(
+        (c): c is CollectionRecord =>
+          typeof c === "object" &&
+          c !== null &&
+          typeof (c as CollectionRecord).id === "string" &&
+          typeof (c as CollectionRecord).name === "string"
+      );
+    }
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      Array.isArray((data as { items?: unknown }).items)
+    ) {
+      return (data as { items: unknown[] }).items.filter(
+        (c): c is CollectionRecord =>
+          typeof c === "object" &&
+          c !== null &&
+          typeof (c as CollectionRecord).id === "string" &&
+          typeof (c as CollectionRecord).name === "string"
+      );
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePaperToCollection(
+  collectionId: string,
+  paperId: string,
+  note: string,
+  tags: string[]
+): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(
+      `${getApiBaseUrl()}/v1/collections/${encodeURIComponent(collectionId)}/items`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          paper_id: paperId,
+          note,
+          tags,
+        }),
+      }
+    );
+    window.clearTimeout(timeout);
+    return res.ok;
+  } catch {
+    // Fail silently so local persistence remains uninterrupted
+    return false;
+  }
+}
+
+function isFocusQueryRecord(value: unknown): value is FocusQueryRecord {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as FocusQueryRecord).id === "string" &&
+    typeof (value as FocusQueryRecord).title === "string" &&
+    typeof (value as FocusQueryRecord).query_text === "string"
+  );
+}
+
+export async function fetchQueries(): Promise<FocusQueryRecord[] | null> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${getApiBaseUrl()}/v1/queries`, {
+      method: "GET",
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    window.clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    if (Array.isArray(data)) {
+      return data.filter(isFocusQueryRecord);
+    }
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      Array.isArray((data as { items?: unknown }).items)
+    ) {
+      return (data as { items: unknown[] }).items.filter(isFocusQueryRecord);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function createQuery(
+  payload: CreateQueryPayload
+): Promise<FocusQueryRecord | null> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${getApiBaseUrl()}/v1/queries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        title: payload.title,
+        query_text: payload.query_text,
+        filters: payload.filters ?? { categories: [], oa_only: true },
+      }),
+    });
+    window.clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    return isFocusQueryRecord(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchFeed(params?: {
+  queryId?: string;
+  mode?: RankingMode;
+}): Promise<FeedItem[] | null> {
+  try {
+    const search = new URLSearchParams();
+    if (params?.queryId) {
+      search.set("query_id", params.queryId);
+    }
+    if (params?.mode) {
+      search.set("mode", params.mode);
+    }
+    const qs = search.toString();
+    const url = `${getApiBaseUrl()}/v1/feed${qs ? `?${qs}` : ""}`;
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(url, {
+      method: "GET",
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    window.clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    if (Array.isArray(data)) {
+      return data as FeedItem[];
+    }
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      Array.isArray((data as { items?: unknown }).items)
+    ) {
+      return (data as { items: FeedItem[] }).items;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface SyncPaperStateDelta {
+  paper_id: string;
+  liked?: boolean;
+  bookmarked?: boolean;
+  deleted_at?: string | null;
+  updated_at?: string;
+}
+
+export interface SyncDeltaResponse {
+  server_ts?: string;
+  paper_states?: SyncPaperStateDelta[];
+  collections?: CollectionRecord[];
+  collection_items?: Array<{
+    collection_id: string;
+    paper_id: string;
+    deleted_at?: string | null;
+  }>;
+  feed_queries?: FocusQueryRecord[];
+}
+
+export async function fetchSyncDelta(
+  since: string,
+  deviceId: string
+): Promise<SyncDeltaResponse | null> {
+  try {
+    const search = new URLSearchParams({
+      since,
+      device_id: deviceId,
+    });
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${getApiBaseUrl()}/v1/sync/delta?${search.toString()}`, {
+      method: "GET",
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    window.clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    if (typeof data !== "object" || data === null) return null;
+    return data as SyncDeltaResponse;
+  } catch {
+    return null;
+  }
+}

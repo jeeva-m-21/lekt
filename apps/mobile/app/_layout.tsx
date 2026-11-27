@@ -1,0 +1,26 @@
+import React, { useEffect } from "react";
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { LEKT_COLORS } from "@lekt/shared";
+import { initOfflineStore } from "../src/lib/offlineStore";
+
+export default function RootLayout() {
+  useEffect(() => {
+    void initOfflineStore();
+  }, []);
+
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="light" backgroundColor={LEKT_COLORS.dark.bgCanvas} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: LEKT_COLORS.dark.bgCanvas },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      </Stack>
+    </SafeAreaProvider>
+  );
+}

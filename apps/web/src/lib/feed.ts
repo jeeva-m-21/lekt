@@ -1,0 +1,38 @@
+import { FeedResponseSchema, type FeedResponse } from "@lekt/shared";
+import mockFeedData from "@lekt/shared/fixtures/mock_cards.json";
+
+export type FeedSource = "api" | "mock";
+
+export interface LoadedFeed {
+  data: FeedResponse;
+  source: FeedSource;
+}
+
+export async function loadInitialFeed(): Promise<LoadedFeed> {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+
+  if (apiUrl) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(`${apiUrl}/v1/feed`, {
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      clearTimeout(timeout);
+
+      if (res.ok) {
+        const json: unknown = await res.json();
+        const parsed = FeedResponseSchema.safeParse(json);
+        if (parsed.success) {
+          return { data: parsed.data, source: "api" };
+        }
+      }
+    } catch {
+      // Fall back to local mock fixture seamlessly in Sprint 1
+    }
+  }
+
+  const parsedMock = FeedResponseSchema.parse(mockFeedData);
+  return { data: parsedMock, source: "mock" };
+}
