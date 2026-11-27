@@ -1,14 +1,19 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import { Audio } from "expo-av";
 import {
   Bookmark,
   CheckCircle2,
   FolderPlus,
   Headphones,
   Heart,
+  Pause,
+  Play,
   WifiOff,
 } from "lucide-react-native";
 import { LEKT_COLORS, type FeedItem } from "@lekt/shared";
+import { DEFAULT_API_URL, resolveAudioUrl } from "../lib/feedData";
 
 type PmrcLayerKey = "problem" | "method" | "results" | "limitations";
 
@@ -42,8 +47,50 @@ export function MobilePaperCard({
   onToggleBookmark,
   onSaveToCollection,
 }: MobilePaperCardProps) {
+  const router = useRouter();
   const [activeLayer, setActiveLayer] = useState<PmrcLayerKey>("problem");
+  const [playingAudio, setPlayingAudio] = useState(false);
+  const soundRef = useRef<Audio.Sound | null>(null);
   const { paper, card } = item;
+
+  useEffect(() => {
+    return () => {
+      if (soundRef.current) {
+        void soundRef.current.unloadAsync();
+        soundRef.current = null;
+      }
+    };
+  }, []);
+
+  async function handleToggleAudio() {
+    try {
+      if (soundRef.current) {
+        if (playingAudio) {
+          await soundRef.current.pauseAsync();
+          setPlayingAudio(false);
+        } else {
+          await soundRef.current.playAsync();
+          setPlayingAudio(true);
+        }
+        return;
+      }
+      await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
+      const uri = resolveAudioUrl(paper.id, card.audio_url, DEFAULT_API_URL);
+      const { sound } = await Audio.Sound.createAsync(
+        { uri },
+        { shouldPlay: true },
+        (status) => {
+          if (status.isLoaded && status.didJustFinish) {
+            setPlayingAudio(false);
+          }
+        }
+      );
+      soundRef.current = sound;
+      setPlayingAudio(true);
+    } catch {
+      setPlayingAudio(false);
+    }
+  }
 
   const layerContent = card[activeLayer];
   const authorLine =
@@ -78,7 +125,13 @@ export function MobilePaperCard({
       </View>
 
       {/* Title & Authors */}
-      <Text style={styles.title}>{paper.title}</Text>
+      <Pressable
+        onPress={() => router.push(`/paper/${paper.id}`)}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${paper.title}`}
+      >
+        <Text style={styles.title}>{paper.title}</Text>
+      </Pressable>
       <Text style={styles.authors} numberOfLines={1}>
         {authorLine} · {paper.published_at.slice(0, 4)}
       </Text>
@@ -163,10 +216,21 @@ export function MobilePaperCard({
 
       {/* Footer Actions */}
       <View style={styles.footer}>
-        <View style={styles.audioPill}>
+        <Pressable
+          onPress={() => void handleToggleAudio()}
+          style={styles.audioPill}
+          accessibilityLabel="Play audio brief"
+        >
+          {playingAudio ? (
+            <Pause size={13} color={COLORS.accentSignal} />
+          ) : (
+            <Play size={13} color={COLORS.accentSignal} />
+          )}
           <Headphones size={13} color={COLORS.textSecondary} />
-          <Text style={styles.audioText}>{card.audio_duration_sec}s brief</Text>
-        </View>
+          <Text style={styles.audioText}>
+            {playingAudio ? "Playing brief" : `${card.audio_duration_sec}s brief`}
+          </Text>
+        </Pressable>
 
         <View style={styles.actionsRow}>
           <Pressable

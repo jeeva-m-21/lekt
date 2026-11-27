@@ -19,7 +19,9 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: LEKT_COLORS.dark.bgCanvas },
         }}
       >
+        <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="paper/[id]" options={{ headerShown: false }} />
       </Stack>
     </SafeAreaProvider>
   );

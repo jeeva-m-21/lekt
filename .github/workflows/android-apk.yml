@@ -98,12 +98,15 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
 
           ALIGNED_APK="/tmp/lekt-aligned.apk"
+          STRIPPED_APK="/tmp/lekt-stripped.apk"
           OUT_APK="apps/mobile/lekt-${TAG}.apk"
-          "$ZIPALIGN" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          cp "$UNSIGNED_APK" "$STRIPPED_APK"
+          zip -d "$STRIPPED_APK" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/MANIFEST.MF" >/dev/null 2>&1 || true
+          "$ZIPALIGN" -f -p 4 "$STRIPPED_APK" "$ALIGNED_APK"
           "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-pass pass:lektrelease \
             --key-pass pass:lektrelease --ks-key-alias lekt \
             --out "$OUT_APK" "$ALIGNED_APK"
-          "$APKSIGNER" verify "$OUT_APK"
+          "$APKSIGNER" verify --verbose "$OUT_APK"
           echo "apk_path=$OUT_APK" >> "$GITHUB_OUTPUT"
 
       - name: Publish APK to GitHub Releases

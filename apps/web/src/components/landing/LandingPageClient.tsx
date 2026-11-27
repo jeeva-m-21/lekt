@@ -15,7 +15,7 @@ import {
   type ReadingMeasure,
 } from "@/components/landing/InteractivePaperDemo";
 
-const APK_RELEASE_URL = "https://github.com/jeeva-m-21/lekt/releases/tag/v0.1.5";
+const APK_RELEASE_URL = "https://github.com/jeeva-m-21/lekt/releases/latest";
 const GITHUB_REPO_URL = "https://github.com/jeeva-m-21/lekt";
 
 export function LandingPageClient() {
@@ -227,7 +227,7 @@ export function LandingPageClient() {
                 rel="noreferrer"
                 className="inline-flex h-12 items-center gap-1.5 bg-[#24221F] px-5 text-[15px] font-medium text-[#EDEAE4] transition-colors hover:bg-[#2E2B27]"
               >
-                <span>Android APK v0.1.5</span>
+                <span>Android APK v0.2.0</span>
                 <ArrowUpRight className="h-4 w-4" />
               </a>
             </div>
@@ -261,7 +261,7 @@ export function LandingPageClient() {
               className="group block w-full overflow-hidden bg-[#1A1917] transition-transform duration-200 hover:-translate-y-0.5 lg:w-[220px]"
             >
               <div className="flex aspect-[3/2] w-full flex-col justify-between bg-[#142321] p-3 text-[#EDEAE4] sm:p-3.5">
-                <span className="text-[13px] text-[#2DD4BF]">Release v0.1.5</span>
+                <span className="text-[13px] text-[#2DD4BF]">Release v0.2.0</span>
                 <span className="font-serif text-[16px] leading-[1.2] sm:text-[18px]">
                   Offline Android Reader
                 </span>
@@ -500,7 +500,7 @@ export function LandingPageClient() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-2 text-[16px] font-medium text-[#2DD4BF] hover:underline"
               >
-                <span>Download APK v0.1.5</span>
+                <span>Download APK v0.2.0</span>
                 <ArrowUpRight className="h-4 w-4" />
               </a>
             </div>

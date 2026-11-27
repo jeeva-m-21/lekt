@@ -2,16 +2,16 @@
   "expo": {
     "name": "Lekt",
     "slug": "lekt-mobile",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "scheme": "lekt",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#0B0D11",
+    "backgroundColor": "#121110",
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0B0D11"
+      "backgroundColor": "#121110"
     },
     "ios": {
       "supportsTablet": true,
@@ -19,9 +19,10 @@
       "userInterfaceStyle": "dark"
     },
     "android": {
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0B0D11"
+        "backgroundColor": "#121110"
       },
       "package": "app.lekt.mobile",
       "userInterfaceStyle": "dark"
