@@ -72,34 +72,39 @@ export function LandingPageClient() {
             className="inline-flex items-center gap-2.5 text-[#EDEAE4] transition-opacity hover:opacity-85"
           >
             <svg
-              width="28"
-              height="28"
-              viewBox="0 0 32 32"
+              width="30"
+              height="30"
+              viewBox="0 0 512 512"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
               aria-hidden="true"
             >
               <rect
-                x="0.5"
-                y="0.5"
-                width="31"
-                height="31"
-                rx="8"
-                fill="#171614"
-                stroke="#2A2825"
-                strokeWidth="1"
+                x="8"
+                y="8"
+                width="496"
+                height="496"
+                rx="116"
+                fill="#141311"
+                stroke="#2D2A26"
+                strokeWidth="6"
               />
               <path
-                d="M8 7.5C8 6.67157 8.67157 6 9.5 6H19L24 11V24.5C24 25.3284 23.3284 26 22.5 26H9.5C8.67157 26 8 25.3284 8 24.5V7.5Z"
-                fill="#FAF8F4"
+                d="M164 112H328L380 164V372C380 387.464 367.464 400 352 400H164C148.536 400 136 387.464 136 372V140C136 124.536 148.536 112 164 112Z"
+                fill="#23201D"
               />
               <path
-                d="M8 7.5C8 6.67157 8.67157 6 9.5 6H10V26H9.5C8.67157 26 8 25.3284 8 24.5V7.5Z"
-                fill="#D6D1C7"
+                d="M148 128H300L356 184V368C356 381.255 345.255 392 332 392H148C134.745 392 124 381.255 124 368V152C124 138.745 134.745 128 148 128Z"
+                fill="#F4F1EA"
               />
-              <path d="M19 6L24 11H20C19.4477 11 19 10.5523 19 10V6Z" fill="#D6D1C7" />
-              <rect x="12" y="14" width="9.5" height="2.5" rx="1.25" fill="#E5A93C" />
-              <rect x="12" y="19" width="7" height="2.5" rx="1.25" fill="#292524" />
+              <path
+                d="M300 128L356 184H316C307.163 184 300 176.837 300 168V128Z"
+                fill="#D5CFC3"
+              />
+              <rect x="164" y="196" width="24" height="148" rx="12" fill="#1A1917" />
+              <rect x="164" y="320" width="140" height="24" rx="12" fill="#1A1917" />
+              <rect x="208" y="204" width="108" height="24" rx="12" fill="#E5A93C" />
+              <rect x="208" y="252" width="76" height="20" rx="10" fill="#A8A29E" />
             </svg>
             <span className="font-serif text-[21px] font-medium tracking-[-0.02em]">
               Lekt
@@ -138,7 +143,7 @@ export function LandingPageClient() {
             </a>
             <Link
               href="/feed"
-              className="inline-flex h-10 items-center gap-2 bg-[#E5A93C] px-5 text-[14px] font-semibold text-[#121110] transition-transform duration-150 hover:bg-[#EEB854] active:scale-[0.98]"
+              className="inline-flex h-10 items-center gap-2 bg-[#D9A74A] px-5 text-[14px] font-semibold text-[#121110] transition-colors duration-150 hover:bg-[#E5B862] active:scale-[0.98]"
             >
               <span>Open Live Feed</span>
               <ArrowRight className="h-4 w-4" />
@@ -148,7 +153,7 @@ export function LandingPageClient() {
           <div className="flex items-center gap-2 md:hidden">
             <Link
               href="/feed"
-              className="inline-flex h-9 items-center bg-[#E5A93C] px-3.5 text-[13.5px] font-semibold text-[#121110]"
+              className="inline-flex h-9 items-center bg-[#D9A74A] px-3.5 text-[13.5px] font-semibold text-[#121110]"
             >
               Open Feed
             </Link>
@@ -188,35 +193,47 @@ export function LandingPageClient() {
         )}
       </header>
 
-      {/* HERO — View with two cards in the corner */}
+      {/* HERO — Editorial reading room with smooth obsidian vignette */}
       <section className="relative flex min-h-[100svh] items-center overflow-hidden pt-16">
         <img
           src="/editorial/library-desk-reading-room-mitchell-building.jpg"
           width={1920}
           height={1475}
           alt="Archival photograph of researchers reading at a long wooden library desk"
-          className="lekt-hero-drift absolute inset-0 h-full w-full object-cover object-right opacity-55"
+          className="lekt-hero-drift absolute inset-0 h-full w-full object-cover object-right opacity-65 brightness-[0.82] contrast-[1.08] sepia-[0.18]"
         />
-        {/* Left-half scrim so headline & supporting sentence have high contrast */}
+        {/* Smooth directional & vertical obsidian scrim (no hard seam) */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-[#121110]/70 md:w-[58%] md:bg-[#121110]/85"
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 85% 95% at 72% 45%, rgba(18,17,16,0.25) 0%, rgba(18,17,16,0.78) 54%, rgba(18,17,16,0.96) 100%)", // taste-skill-ignore
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-44"
+          style={{
+            background:
+              "linear-gradient(to top, rgba(18,17,16,0.96) 0%, rgba(18,17,16,0.55) 45%, rgba(18,17,16,0) 100%)", // taste-skill-ignore
+          }}
         />
 
-        <div className="relative z-10 mx-auto flex min-h-[calc(100svh-4rem)] w-full max-w-[1440px] flex-col justify-between px-5 py-12 sm:px-8 lg:py-14">
-          <div className="my-auto max-w-[620px] pt-6">
-            <h1 className="font-serif text-[clamp(34px,4.2vw,64px)] font-medium leading-[1.08] tracking-[-0.025em] text-[#EDEAE4]">
+        <div className="relative z-10 mx-auto flex min-h-[calc(100svh-4rem)] w-full max-w-[1440px] flex-col justify-between px-5 py-12 sm:px-8 lg:py-16">
+          <div className="my-auto max-w-[640px] pt-6">
+            <h1 className="font-serif text-[clamp(34px,4.5vw,68px)] font-medium leading-[1.06] tracking-[-0.025em] text-[#F4F1EA]">
               Read every paper.
               <br />
               Keep the math.
             </h1>
-            <p className="mt-5 max-w-[40ch] text-[18px] leading-[1.52] text-[#D6D1C7]">
+            <p className="mt-6 max-w-[42ch] text-[18px] leading-[1.55] text-[#D6D1C7]">
               A calm daily arXiv feed with 30-second hooks, Compact or Original section toggles, and 60-second audio briefs.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-4">
+            <div className="mt-9 flex flex-wrap items-center gap-4">
               <Link
                 href="/feed"
-                className="inline-flex h-12 items-center gap-2.5 bg-[#E5A93C] px-6 text-[15px] font-semibold text-[#121110] transition-transform duration-150 hover:bg-[#EEB854] active:scale-[0.98]"
+                className="inline-flex h-12 items-center gap-2.5 bg-[#D9A74A] px-7 text-[15px] font-semibold text-[#121110] transition-colors duration-150 hover:bg-[#E5B862] active:scale-[0.98]"
               >
                 <span>Open Live Feed</span>
                 <ArrowRight className="h-4 w-4" />
@@ -225,51 +242,22 @@ export function LandingPageClient() {
                 href={APK_RELEASE_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex h-12 items-center gap-1.5 bg-[#24221F] px-5 text-[15px] font-medium text-[#EDEAE4] transition-colors hover:bg-[#2E2B27]"
+                className="inline-flex h-12 items-center gap-1.5 bg-[#221F1C]/90 px-6 text-[15px] font-medium text-[#F4F1EA] transition-colors hover:bg-[#2D2925]"
               >
-                <span>Android APK v0.2.0</span>
+                <span>Download Android APK</span>
                 <ArrowUpRight className="h-4 w-4" />
               </a>
             </div>
           </div>
 
-          {/* Two corner cards */}
-          <div className="mt-10 grid w-full grid-cols-2 gap-3 sm:gap-4 lg:ml-auto lg:flex lg:w-auto lg:justify-end">
-            <Link
-              href="/feed"
-              className="group block w-full overflow-hidden bg-[#1A1917] transition-transform duration-200 hover:-translate-y-0.5 lg:w-[220px]"
-            >
-              <div className="aspect-[3/2] w-full overflow-hidden bg-[#121110]">
-                <img
-                  src="/editorial/isaac-newton-alchemical-manuscript-page-aq17-2.jpg"
-                  width={1920}
-                  height={2880}
-                  alt="Handwritten manuscript page representing structured reading"
-                  className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
-                />
-              </div>
-              <div className="flex h-10 items-center justify-between bg-[#F4F3EF] px-3 text-[14px] font-medium text-[#1F1D1A] sm:text-[15px]">
-                <span>Live Web Feed</span>
-                <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-              </div>
-            </Link>
-
+          <div className="flex flex-col justify-between gap-3 pt-8 text-[14px] text-[#A8A29E] sm:flex-row sm:items-center">
+            <span>Daily arXiv cs.AI · cs.LG · cs.CL · stat.ML</span>
             <a
-              href={APK_RELEASE_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="group block w-full overflow-hidden bg-[#1A1917] transition-transform duration-200 hover:-translate-y-0.5 lg:w-[220px]"
+              href="#how-it-works"
+              className="inline-flex items-center gap-1.5 text-[#D6D1C7] transition-colors hover:text-[#F4F1EA]"
             >
-              <div className="flex aspect-[3/2] w-full flex-col justify-between bg-[#142321] p-3 text-[#EDEAE4] sm:p-3.5">
-                <span className="text-[13px] text-[#2DD4BF]">Release v0.2.0</span>
-                <span className="font-serif text-[16px] leading-[1.2] sm:text-[18px]">
-                  Offline Android Reader
-                </span>
-              </div>
-              <div className="flex h-10 items-center justify-between bg-[#F4F3EF] px-3 text-[14px] font-medium text-[#1F1D1A] sm:text-[15px]">
-                <span>Get Android APK</span>
-                <ArrowUpRight className="h-4 w-4 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-              </div>
+              <span>See how Lekt works</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </a>
           </div>
         </div>
@@ -500,7 +488,7 @@ export function LandingPageClient() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-2 text-[16px] font-medium text-[#2DD4BF] hover:underline"
               >
-                <span>Download APK v0.2.0</span>
+                <span>Download Latest APK</span>
                 <ArrowUpRight className="h-4 w-4" />
               </a>
             </div>
@@ -732,7 +720,7 @@ export function LandingPageClient() {
                   rel="noreferrer"
                   className="block hover:text-[#1F1D1A]"
                 >
-                  Android v0.1.5
+                  Latest APK
                 </a>
                 <a
                   href="https://lekt.onrender.com/docs"

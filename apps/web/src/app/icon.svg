@@ -1,8 +1,14 @@
-<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0.5" y="0.5" width="31" height="31" rx="8" fill="#171614" stroke="#2A2825" stroke-width="1" />
-  <path d="M8 7.5C8 6.67157 8.67157 6 9.5 6H19L24 11V24.5C24 25.3284 23.3284 26 22.5 26H9.5C8.67157 26 8 25.3284 8 24.5V7.5Z" fill="#FAF8F4" />
-  <path d="M8 7.5C8 6.67157 8.67157 6 9.5 6H10V26H9.5C8.67157 26 8 25.3284 8 24.5V7.5Z" fill="#D6D1C7" />
-  <path d="M19 6L24 11H20C19.4477 11 19 10.5523 19 10V6Z" fill="#D6D1C7" />
-  <rect x="12" y="14" width="9.5" height="2.5" rx="1.25" fill="#E5A93C" />
-  <rect x="12" y="19" width="7" height="2.5" rx="1.25" fill="#292524" />
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="#141311" stroke="#2D2A26" stroke-width="6" />
+  <!-- Back folio layer (Original depth) -->
+  <path d="M164 112H328L380 164V372C380 387.464 367.464 400 352 400H164C148.536 400 136 387.464 136 372V140C136 124.536 148.536 112 164 112Z" fill="#23201D" />
+  <!-- Front crisp vellum page -->
+  <path d="M148 128H300L356 184V368C356 381.255 345.255 392 332 392H148C134.745 392 124 381.255 124 368V152C124 138.745 134.745 128 148 128Z" fill="#F4F1EA" />
+  <!-- Folded corner (Delta) -->
+  <path d="M300 128L356 184H316C307.163 184 300 176.837 300 168V128Z" fill="#D5CFC3" />
+  <!-- Editorial L-margin rule + 30s amber focus bar -->
+  <rect x="164" y="196" width="24" height="148" rx="12" fill="#1A1917" />
+  <rect x="164" y="320" width="140" height="24" rx="12" fill="#1A1917" />
+  <rect x="208" y="204" width="108" height="24" rx="12" fill="#E5A93C" />
+  <rect x="208" y="252" width="76" height="20" rx="10" fill="#A8A29E" />
 </svg>

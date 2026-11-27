@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Image,
   Linking,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -43,6 +47,21 @@ interface DocSection {
   blocks?: DocBlock[];
 }
 
+type FontScale = "S" | "M" | "L";
+
+const SCALE_MAP: Record<FontScale, { body: number; line: number }> = {
+  S: { body: 14.5, line: 22 },
+  M: { body: 16, line: 25 },
+  L: { body: 18, line: 28 },
+};
+
+function formatTime(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${min}:${sec.toString().padStart(2, "0")}`;
+}
+
 export default function MobilePaperDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -52,9 +71,13 @@ export default function MobilePaperDetailScreen() {
   const [disclosure, setDisclosure] = useState<"compact" | "original">(
     "compact"
   );
+  const [fontScale, setFontScale] = useState<FontScale>("M");
   const [playingAudio, setPlayingAudio] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
+  const [audioPosMs, setAudioPosMs] = useState(0);
+  const [audioDurMs, setAudioDurMs] = useState(0);
   const soundRef = useRef<Audio.Sound | null>(null);
+  const progressAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     let active = true;
@@ -88,6 +111,14 @@ export default function MobilePaperDetailScreen() {
     };
   }, [id]);
 
+  function handleScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const scrollable = contentSize.height - layoutMeasurement.height;
+    if (scrollable <= 0) return;
+    const pct = Math.min(1, Math.max(0, contentOffset.y / scrollable));
+    progressAnim.setValue(pct);
+  }
+
   async function handleToggleAudio() {
     if (!item || audioLoading) return;
     try {
@@ -113,8 +144,14 @@ export default function MobilePaperDetailScreen() {
         { uri },
         { shouldPlay: true },
         (status) => {
-          if (status.isLoaded && status.didJustFinish) {
+          if (!status.isLoaded) return;
+          setAudioPosMs(status.positionMillis ?? 0);
+          setAudioDurMs(
+            status.durationMillis ?? item.card.audio_duration_sec * 1000
+          );
+          if (status.didJustFinish) {
             setPlayingAudio(false);
+            setAudioPosMs(0);
           }
         }
       );
@@ -153,46 +190,75 @@ export default function MobilePaperDetailScreen() {
     | null
     | undefined;
   const docSections = Array.isArray(fullDoc?.sections) ? fullDoc.sections : [];
+  const typo = SCALE_MAP[fontScale];
+
+  const progressWidth = progressAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0%", "100%"],
+  });
+
+  const cycleFontScale = () => {
+    setFontScale((prev) => (prev === "S" ? "M" : prev === "M" ? "L" : "S"));
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       {/* Sticky Top Reader Bar */}
-      <View style={styles.topBar}>
-        <Pressable
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          accessibilityLabel="Back to feed"
-        >
-          <ArrowLeft size={18} color={COLORS.textPrimary} />
-          <Text style={styles.backBtnText}>Feed</Text>
-        </Pressable>
+      <View style={styles.topBarWrap}>
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => router.back()}
+            style={styles.backBtn}
+            accessibilityLabel="Back to feed"
+          >
+            <ArrowLeft size={18} color={COLORS.textPrimary} />
+            <Text style={styles.backBtnText}>Feed</Text>
+          </Pressable>
 
-        <View style={styles.disclosureGroup}>
-          {(["compact", "original"] as const).map((mode) => (
+          <View style={styles.topRightControls}>
             <Pressable
-              key={mode}
-              onPress={() => setDisclosure(mode)}
-              style={[
-                styles.disclosureBtn,
-                disclosure === mode ? styles.disclosureBtnActive : null,
-              ]}
+              onPress={cycleFontScale}
+              style={styles.aaBtn}
+              accessibilityLabel="Cycle reading text size"
             >
-              <Text
-                style={[
-                  styles.disclosureText,
-                  disclosure === mode ? styles.disclosureTextActive : null,
-                ]}
-              >
-                {mode === "compact" ? "Compact" : "Original"}
-              </Text>
+              <Text style={styles.aaBtnText}>Aa · {fontScale}</Text>
             </Pressable>
-          ))}
+
+            <View style={styles.disclosureGroup}>
+              {(["compact", "original"] as const).map((mode) => (
+                <Pressable
+                  key={mode}
+                  onPress={() => setDisclosure(mode)}
+                  style={[
+                    styles.disclosureBtn,
+                    disclosure === mode ? styles.disclosureBtnActive : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.disclosureText,
+                      disclosure === mode ? styles.disclosureTextActive : null,
+                    ]}
+                  >
+                    {mode === "compact" ? "Compact" : "Original"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </View>
+        <View style={styles.progressTrack}>
+          <Animated.View
+            style={[styles.progressFill, { width: progressWidth }]}
+          />
         </View>
       </View>
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
       >
         {/* Metadata */}
         <Text style={styles.metaLine}>
@@ -222,8 +288,10 @@ export default function MobilePaperDetailScreen() {
             )}
             <Headphones size={15} color={COLORS.bgCanvas} />
             <Text style={styles.audioBtnText}>
-              {playingAudio
-                ? "Pause brief"
+              {playingAudio || audioPosMs > 0
+                ? `${formatTime(audioPosMs)} / ${formatTime(
+                    audioDurMs || card.audio_duration_sec * 1000
+                  )}`
                 : `Play ${card.audio_duration_sec}s brief`}
             </Text>
           </Pressable>
@@ -245,6 +313,22 @@ export default function MobilePaperDetailScreen() {
           <Text style={styles.hookBody}>{card.hook.text}</Text>
         </View>
 
+        {/* Key Figure if present */}
+        {card.key_figure_url ? (
+          <View style={styles.figureCard}>
+            <Image
+              source={{ uri: card.key_figure_url }}
+              style={styles.figureImage}
+              resizeMode="contain"
+            />
+            {card.key_figure_caption ? (
+              <Text style={styles.figureCaption}>
+                {card.key_figure_caption}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+
         {/* Structured Full Document OR PMRC Layers */}
         {docSections.length > 0 ? (
           <View style={styles.sectionsList}>
@@ -254,7 +338,14 @@ export default function MobilePaperDetailScreen() {
                   {sec.title ?? `Section ${idx + 1}`}
                 </Text>
                 {disclosure === "compact" && sec.compact_summary ? (
-                  <Text style={styles.bodyText}>{sec.compact_summary}</Text>
+                  <Text
+                    style={[
+                      styles.bodyText,
+                      { fontSize: typo.body, lineHeight: typo.line },
+                    ]}
+                  >
+                    {sec.compact_summary}
+                  </Text>
                 ) : (
                   <View style={styles.blocksStack}>
                     {(sec.blocks ?? []).map((b, bIdx) => {
@@ -267,7 +358,13 @@ export default function MobilePaperDetailScreen() {
                       }
                       if (b.text) {
                         return (
-                          <Text key={bIdx} style={styles.bodyText}>
+                          <Text
+                            key={bIdx}
+                            style={[
+                              styles.bodyText,
+                              { fontSize: typo.body, lineHeight: typo.line },
+                            ]}
+                          >
                             {b.text}
                           </Text>
                         );
@@ -292,7 +389,13 @@ export default function MobilePaperDetailScreen() {
               <View key={label} style={styles.sectionBlock}>
                 <Text style={styles.sectionTitle}>{label}</Text>
                 {layer.bullets.map((b, idx) => (
-                  <Text key={idx} style={styles.bodyText}>
+                  <Text
+                    key={idx}
+                    style={[
+                      styles.bodyText,
+                      { fontSize: typo.body, lineHeight: typo.line },
+                    ]}
+                  >
                     <Text style={styles.bulletLead}>{b.lead} </Text>
                     {b.text}
                   </Text>
@@ -339,22 +442,49 @@ const styles = StyleSheet.create({
     color: COLORS.bgCanvas,
     fontWeight: "600",
   },
+  topBarWrap: {
+    backgroundColor: COLORS.bgCanvas,
+  },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderSubtle,
-    backgroundColor: COLORS.bgCanvas,
+  },
+  topRightControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  aaBtn: {
+    backgroundColor: COLORS.bgSurface,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  aaBtnText: {
+    color: COLORS.textPrimary,
+    fontSize: 12.5,
+    fontWeight: "600",
+  },
+  progressTrack: {
+    height: 2,
+    width: "100%",
+    backgroundColor: COLORS.borderSubtle,
+  },
+  progressFill: {
+    height: 2,
+    backgroundColor: COLORS.accentSignal,
   },
   backBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingVertical: 6,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
   },
   backBtnText: {
     color: COLORS.textPrimary,
@@ -370,7 +500,7 @@ const styles = StyleSheet.create({
     padding: 2,
   },
   disclosureBtn: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 6,
   },
@@ -379,7 +509,7 @@ const styles = StyleSheet.create({
   },
   disclosureText: {
     color: COLORS.textSecondary,
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: "600",
   },
   disclosureTextActive: {
@@ -387,7 +517,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 18,
-    paddingBottom: 48,
+    paddingBottom: 56,
   },
   metaLine: {
     color: COLORS.textMuted,
@@ -396,9 +526,9 @@ const styles = StyleSheet.create({
   },
   title: {
     color: COLORS.textPrimary,
-    fontSize: 24,
+    fontSize: 25,
     fontWeight: "700",
-    lineHeight: 31,
+    lineHeight: 32,
     marginBottom: 8,
   },
   authors: {
@@ -463,24 +593,42 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
   },
+  figureCard: {
+    backgroundColor: COLORS.bgSurface,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 22,
+  },
+  figureImage: {
+    width: "100%",
+    height: 200,
+    borderRadius: 8,
+    backgroundColor: COLORS.bgElevated,
+  },
+  figureCaption: {
+    color: COLORS.textSecondary,
+    fontSize: 12.5,
+    lineHeight: 18,
+    marginTop: 8,
+  },
   sectionsList: {
-    gap: 22,
+    gap: 24,
   },
   sectionBlock: {
     gap: 10,
   },
   sectionTitle: {
     color: COLORS.textPrimary,
-    fontSize: 18,
+    fontSize: 18.5,
     fontWeight: "700",
   },
   blocksStack: {
-    gap: 10,
+    gap: 12,
   },
   bodyText: {
     color: COLORS.textSecondary,
-    fontSize: 15.5,
-    lineHeight: 24,
   },
   bulletLead: {
     color: COLORS.textPrimary,

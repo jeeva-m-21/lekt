@@ -8,7 +8,9 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/mobile.test.mjs",
+    "testbed": "node scripts/testbed.mjs"
   },
   "dependencies": {
     "@babel/runtime": "^7.25.0",

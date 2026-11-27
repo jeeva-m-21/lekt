@@ -1,8 +1,13 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Folder, FileText } from "lucide-react-native";
-import { LEKT_COLORS } from "@lekt/shared";
-import { getInitialMockFeed } from "../../src/lib/feedData";
+import { useRouter } from "expo-router";
+import { ChevronRight, Folder, FileText } from "lucide-react-native";
+import { LEKT_COLORS, type FeedItem } from "@lekt/shared";
+import {
+  DEFAULT_API_URL,
+  fetchMobileFeed,
+  getInitialMockFeed,
+} from "../../src/lib/feedData";
 
 const COLORS = LEKT_COLORS.dark;
 
@@ -35,10 +40,25 @@ const COLLECTIONS: CollectionSummary[] = [
 ];
 
 export default function LibraryScreen() {
+  const router = useRouter();
   const [selectedCollectionId, setSelectedCollectionId] = useState<string>(
     COLLECTIONS[0].id
   );
-  const allPapers = useMemo(() => getInitialMockFeed(), []);
+  const [allPapers, setAllPapers] = useState<FeedItem[]>(() =>
+    getInitialMockFeed()
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetchMobileFeed(DEFAULT_API_URL).then((remote) => {
+      if (active && remote && remote.length > 0) {
+        setAllPapers(remote);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const selectedCollection =
     COLLECTIONS.find((c) => c.id === selectedCollectionId) ?? COLLECTIONS[0];
@@ -94,7 +114,11 @@ export default function LibraryScreen() {
           </Text>
         ) : (
           matchingPapers.map((item) => (
-            <View key={item.paper.id} style={styles.paperRow}>
+            <Pressable
+              key={item.paper.id}
+              onPress={() => router.push(`/paper/${item.paper.id}`)}
+              style={styles.paperRow}
+            >
               <FileText size={16} color={COLORS.accentFocus} />
               <View style={styles.paperMeta}>
                 <Text style={styles.paperTitle}>{item.paper.title}</Text>
@@ -103,7 +127,8 @@ export default function LibraryScreen() {
                   {item.paper.read_time_minutes}m read
                 </Text>
               </View>
-            </View>
+              <ChevronRight size={15} color={COLORS.textMuted} />
+            </Pressable>
           ))
         )}
       </View>

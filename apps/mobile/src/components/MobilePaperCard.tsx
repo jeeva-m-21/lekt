@@ -216,21 +216,31 @@ export function MobilePaperCard({
 
       {/* Footer Actions */}
       <View style={styles.footer}>
-        <Pressable
-          onPress={() => void handleToggleAudio()}
-          style={styles.audioPill}
-          accessibilityLabel="Play audio brief"
-        >
-          {playingAudio ? (
-            <Pause size={13} color={COLORS.accentSignal} />
-          ) : (
-            <Play size={13} color={COLORS.accentSignal} />
-          )}
-          <Headphones size={13} color={COLORS.textSecondary} />
-          <Text style={styles.audioText}>
-            {playingAudio ? "Playing brief" : `${card.audio_duration_sec}s brief`}
-          </Text>
-        </Pressable>
+        <View style={styles.footerLeft}>
+          <Pressable
+            onPress={() => void handleToggleAudio()}
+            style={styles.audioPill}
+            accessibilityLabel="Play audio brief"
+          >
+            {playingAudio ? (
+              <Pause size={13} color={COLORS.accentSignal} />
+            ) : (
+              <Play size={13} color={COLORS.accentSignal} />
+            )}
+            <Headphones size={13} color={COLORS.textSecondary} />
+            <Text style={styles.audioText}>
+              {playingAudio ? "Playing" : `${card.audio_duration_sec}s`}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push(`/paper/${paper.id}`)}
+            style={styles.readPill}
+            accessibilityLabel={`Read full paper ${paper.title}`}
+          >
+            <Text style={styles.readPillText}>Read →</Text>
+          </Pressable>
+        </View>
 
         <View style={styles.actionsRow}>
           <Pressable
@@ -482,6 +492,24 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.borderSubtle,
     borderTopWidth: 1,
     paddingTop: 12,
+  },
+  footerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  readPill: {
+    backgroundColor: "rgba(229, 169, 60, 0.14)",
+    borderColor: "rgba(229, 169, 60, 0.35)",
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  readPillText: {
+    color: COLORS.accentSignal,
+    fontSize: 12,
+    fontWeight: "600",
   },
   audioPill: {
     flexDirection: "row",
