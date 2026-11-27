@@ -38,7 +38,7 @@ jobs:
 
           async def main():
               async with async_session_factory() as db:
-                  harvest_stats = await harvest_and_generate_cards(db, max_records=10)
+                  harvest_stats = await harvest_and_generate_cards(db, max_cards=10)
                   print("Harvest stats:", harvest_stats)
 
                   rows = (await db.execute(
