@@ -89,7 +89,7 @@ export function FullPaperView({ item }: FullPaperViewProps) {
   const [readerSize, setReaderSize] = useState<"sm" | "md" | "lg">("md");
   const [aaOpen, setAaOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [scrollPct, setScrollPct] = useState(0);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   const [showAllAuthors, setShowAllAuthors] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
@@ -161,15 +161,26 @@ export function FullPaperView({ item }: FullPaperViewProps) {
   }, []);
 
   useEffect(() => {
-    const onScroll = () => {
+    let rafId = 0;
+    const updateProgress = () => {
+      rafId = 0;
+      const el = progressBarRef.current;
+      if (!el) return;
       const max = document.documentElement.scrollHeight - window.innerHeight;
-      setScrollPct(
-        max > 0 ? Math.min(100, Math.round((window.scrollY / max) * 100)) : 0
-      );
+      const pct = max > 0 ? Math.min(100, Math.round((window.scrollY / max) * 100)) : 0;
+      el.style.width = `${pct}%`;
+    };
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateProgress);
+      }
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
-    return () => window.removeEventListener("scroll", onScroll);
+    updateProgress();
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const toggleTheme = () => {
@@ -232,9 +243,9 @@ export function FullPaperView({ item }: FullPaperViewProps) {
       {/* Top Sticky Reading Bar + 2px Progress Hairline */}
       <header className="sticky top-0 z-30 border-b border-borderSubtle bg-surface/90 backdrop-blur-md">
         <div
+          ref={progressBarRef}
           aria-hidden="true"
-          className="absolute bottom-0 left-0 h-[2px] bg-accentSignal lekt-ease transition-[width] duration-150"
-          style={{ width: `${scrollPct}%` }}
+          className="absolute bottom-0 left-0 h-[2px] w-0 bg-accentSignal lekt-ease transition-[width] duration-150"
         />
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-8">
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">

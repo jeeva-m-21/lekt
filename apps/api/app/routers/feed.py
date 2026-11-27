@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.config import settings
 from app.database import get_db
@@ -292,7 +293,7 @@ async def get_paper_by_id(
     if not row:
         raise HTTPException(status_code=404, detail="Paper not found")
     paper, card = row
-    return _row_to_feed_item(paper, card)
+    return _row_to_feed_item(paper, card, include_full_document=True)
 
 
 @router.get("/audio/{paper_id}.mp3")
@@ -330,7 +331,12 @@ async def get_paper_audio(
     return FeedResponse(items=sliced, next_cursor=next_cursor)
 
 
-def _row_to_feed_item(paper: Paper, card: PaperCard) -> FeedItem:
+def _row_to_feed_item(
+    paper: Paper,
+    card: PaperCard,
+    *,
+    include_full_document: bool = False,
+) -> FeedItem:
     return FeedItem(
         paper=PaperMeta(
             id=paper.id,
@@ -359,7 +365,7 @@ def _row_to_feed_item(paper: Paper, card: PaperCard) -> FeedItem:
             audio_script=card.audio_script,
             audio_url=card.audio_url or f"/v1/audio/{paper.id}.mp3",
             verification_status=card.verification_status,
-            full_document=card.full_document,
+            full_document=card.full_document if include_full_document else None,
         ),
         user_state=UserPaperState(),
         ranking_meta=RankingMeta(
@@ -388,6 +394,7 @@ async def get_feed(
         stmt = (
             select(Paper, PaperCard)
             .join(PaperCard, PaperCard.paper_id == Paper.id)
+            .options(defer(PaperCard.full_document))
             .order_by(Paper.published_at.desc(), Paper.id.desc())
             .limit(200)
         )
@@ -470,7 +477,7 @@ async def get_paper_by_id(
     if not row:
         raise HTTPException(status_code=404, detail="Paper not found")
     paper, card = row
-    return _row_to_feed_item(paper, card)
+    return _row_to_feed_item(paper, card, include_full_document=True)
 
 
 @router.get("/audio/{paper_id}.mp3")

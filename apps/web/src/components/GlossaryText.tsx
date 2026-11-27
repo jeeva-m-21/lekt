@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, BookOpen, X } from "lucide-react";
 import type { GlossaryEntry } from "@/lib/paperViewAdapter";
 
@@ -18,13 +18,16 @@ export function computeFirstUseByBlock(
 ): Record<string, GlossaryEntry[]> {
   const claimed = new Set<string>();
   const result: Record<string, GlossaryEntry[]> = {};
+  const compiled = glossary.map((entry) => ({
+    entry,
+    key: entry.term.toLowerCase(),
+    pattern: new RegExp(`\\b${escapeRegex(entry.term)}\\b`, "i"),
+  }));
 
   for (const block of blocks) {
     const blockTerms: GlossaryEntry[] = [];
-    for (const entry of glossary) {
-      const key = entry.term.toLowerCase();
+    for (const { entry, key, pattern } of compiled) {
       if (claimed.has(key)) continue;
-      const pattern = new RegExp(`\\b${escapeRegex(entry.term)}\\b`, "i");
       if (pattern.test(block.text)) {
         claimed.add(key);
         blockTerms.push(entry);
@@ -41,7 +44,10 @@ interface GlossaryTextProps {
   terms: GlossaryEntry[];
 }
 
-export function GlossaryText({ text, terms }: GlossaryTextProps) {
+export const GlossaryText = memo(function GlossaryText({
+  text,
+  terms,
+}: GlossaryTextProps) {
   const [activeTerm, setActiveTerm] = useState<{
     entry: GlossaryEntry;
     matchedWord: string;
@@ -195,4 +201,4 @@ export function GlossaryText({ text, terms }: GlossaryTextProps) {
       })}
     </span>
   );
-}
+});

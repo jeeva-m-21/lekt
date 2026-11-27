@@ -16,7 +16,12 @@ class Settings(BaseSettings):
     standalone_dev_mode: bool = False
     db_fallback_to_mock: bool = True
     jwt_secret: str | None = None
-    cors_origins: list[str] = ["http://localhost:3000"]
+    cors_origins: list[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://lekt.jeeva.website",
+    ]
+    cors_origin_regex: str | None = r"^https://(.*\.vercel\.app|lekt\.jeeva\.website)$"
     mock_cards_path: Path = (
         _REPO_ROOT
         / "packages"

@@ -12,7 +12,7 @@ export async function loadInitialFeed(): Promise<LoadedFeed> {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
+    const timeout = setTimeout(() => controller.abort(), 15000);
     const res = await fetch(`${apiUrl}/v1/feed`, {
       signal: controller.signal,
       cache: "no-store",
@@ -38,7 +38,7 @@ export async function loadPaperById(paperId: string): Promise<FeedItem | null> {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
+    const timeout = setTimeout(() => controller.abort(), 15000);
     const res = await fetch(`${apiUrl}/v1/papers/${encodeURIComponent(paperId)}`, {
       signal: controller.signal,
       cache: "no-store",

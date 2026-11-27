@@ -1,9 +1,34 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { memo, useMemo } from "react";
 import katex from "katex";
 import type { GlossaryEntry } from "@/lib/paperViewAdapter";
 import { GlossaryText } from "./GlossaryText";
+
+const KATEX_CACHE = new Map<string, string | null>();
+const KATEX_CACHE_LIMIT = 2000;
+
+function renderKatexCached(latex: string, displayMode: boolean): string | null {
+  const key = `${displayMode ? "D" : "I"}:${latex}`;
+  if (KATEX_CACHE.has(key)) {
+    return KATEX_CACHE.get(key) ?? null;
+  }
+  let html: string | null = null;
+  try {
+    html = katex.renderToString(latex, {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+    });
+  } catch {
+    html = null;
+  }
+  if (KATEX_CACHE.size >= KATEX_CACHE_LIMIT) {
+    KATEX_CACHE.clear();
+  }
+  KATEX_CACHE.set(key, html);
+  return html;
+}
 
 function cleanLatex(raw: string): string {
   return raw
@@ -14,18 +39,15 @@ function cleanLatex(raw: string): string {
     .trim();
 }
 
-export function EquationBlock({ latex }: { latex: string }) {
-  const html = useMemo(() => {
-    try {
-      return katex.renderToString(cleanLatex(latex), {
-        displayMode: true,
-        throwOnError: false,
-        strict: false,
-      });
-    } catch {
-      return null;
-    }
-  }, [latex]);
+export const EquationBlock = memo(function EquationBlock({
+  latex,
+}: {
+  latex: string;
+}) {
+  const html = useMemo(
+    () => renderKatexCached(cleanLatex(latex), true),
+    [latex]
+  );
 
   if (!html) {
     return (
@@ -41,9 +63,9 @@ export function EquationBlock({ latex }: { latex: string }) {
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-}
+});
 
-export function MathText({
+export const MathText = memo(function MathText({
   text,
   terms,
 }: {
@@ -82,12 +104,8 @@ export function MathText({
         if (part.type === "text") {
           return <GlossaryText key={idx} text={part.value} terms={terms} />;
         }
-        try {
-          const html = katex.renderToString(part.value, {
-            displayMode: part.type === "display-math",
-            throwOnError: false,
-            strict: false,
-          });
+        const html = renderKatexCached(part.value, part.type === "display-math");
+        if (html) {
           return (
             <span
               key={idx}
@@ -99,14 +117,13 @@ export function MathText({
               dangerouslySetInnerHTML={{ __html: html }}
             />
           );
-        } catch {
-          return (
-            <code key={idx} className="font-mono text-[0.9em]">
-              {part.value}
-            </code>
-          );
         }
+        return (
+          <code key={idx} className="font-mono text-[0.9em]">
+            {part.value}
+          </code>
+        );
       })}
     </>
   );
-}
+});

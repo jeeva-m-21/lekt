@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowUpRight,
   Bookmark,
@@ -211,13 +212,13 @@ export function PaperCard({
 
         {/* 2. Editorial Title (Click to open Reading Mode) */}
         <h2 className="mt-2.5 max-w-[52ch]">
-          <button
-            type="button"
-            onClick={onOpenReader}
-            className="text-left font-display text-[21px] font-medium leading-[1.26] tracking-[-0.02em] text-textPrimary lekt-ease transition-colors hover:text-accentFocus sm:text-[22px]"
+          <Link
+            href={`/paper/${paper.id}`}
+            onClick={onExpand}
+            className="block text-left font-display text-[21px] font-medium leading-[1.26] tracking-[-0.02em] text-textPrimary lekt-ease transition-colors hover:text-accentFocus sm:text-[22px]"
           >
             {paper.title}
-          </button>
+          </Link>
         </h2>
 
         {/* 3. Clean 1–2 Sentence Hook (Tight triage) */}
