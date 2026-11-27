@@ -1,6 +1,9 @@
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_PARENTS = Path(__file__).resolve().parents
+_REPO_ROOT = _PARENTS[3] if len(_PARENTS) > 3 else _PARENTS[-1]
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -15,7 +18,7 @@ class Settings(BaseSettings):
     jwt_secret: str | None = None
     cors_origins: list[str] = ["http://localhost:3000"]
     mock_cards_path: Path = (
-        Path(__file__).resolve().parents[3]
+        _REPO_ROOT
         / "packages"
         / "shared"
         / "fixtures"
