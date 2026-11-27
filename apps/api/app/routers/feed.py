@@ -3,7 +3,8 @@ from datetime import date
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,12 @@ from app.schemas import (
 )
 from app.services.enrichment import compute_fallback_embedding, normalize_vector
 from app.services.mock_feed import load_mock_feed, paginate_mock_feed
+from app.services.tts_generator import (
+    AUDIO_CACHE_DIR,
+    format_dialogue_script,
+    generate_dialogue_turns,
+    synthesize_dialogue_mp3,
+)
 from app.services.ranking import (
     apply_mmr_and_exploration,
     cosine_similarity,
@@ -271,6 +278,58 @@ def _serve_mock_feed(
     return FeedResponse(items=sliced, next_cursor=next_cursor)
 
 
+@router.get("/papers/{paper_id}", response_model=FeedItem)
+async def get_paper_by_id(
+    paper_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> FeedItem:
+    stmt = (
+        select(Paper, PaperCard)
+        .join(PaperCard, PaperCard.paper_id == Paper.id)
+        .where(Paper.id == paper_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    paper, card = row
+    return _row_to_feed_item(paper, card)
+
+
+@router.get("/audio/{paper_id}.mp3")
+async def get_paper_audio(
+    paper_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    cached_path = AUDIO_CACHE_DIR / f"{paper_id}.mp3"
+    if cached_path.exists() and cached_path.stat().st_size > 0:
+        return FileResponse(cached_path, media_type="audio/mpeg")
+
+    stmt = (
+        select(Paper, PaperCard)
+        .join(PaperCard, PaperCard.paper_id == Paper.id)
+        .where(Paper.id == paper_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    paper, card = row
+    turns = await generate_dialogue_turns(
+        title=paper.title,
+        hook_text=str((card.hook or {}).get("text", paper.title)),
+        problem_bullets=list((card.problem or {}).get("bullets", [])),
+        method_bullets=list((card.method or {}).get("bullets", [])),
+        results_bullets=list((card.results or {}).get("bullets", [])),
+        limitations_bullets=list((card.limitations or {}).get("bullets", [])),
+    )
+    out_path, _duration = await synthesize_dialogue_mp3(str(paper.id), turns)
+    card.audio_script = format_dialogue_script(turns)
+    card.audio_url = f"/v1/audio/{paper.id}.mp3"
+    await db.commit()
+    return FileResponse(out_path, media_type="audio/mpeg")
+    return FeedResponse(items=sliced, next_cursor=next_cursor)
+
+
 def _row_to_feed_item(paper: Paper, card: PaperCard) -> FeedItem:
     return FeedItem(
         paper=PaperMeta(
@@ -298,8 +357,9 @@ def _row_to_feed_item(paper: Paper, card: PaperCard) -> FeedItem:
             key_figure_url=card.key_figure_url,
             key_figure_caption=card.key_figure_caption,
             audio_script=card.audio_script,
-            audio_url=card.audio_url,
+            audio_url=card.audio_url or f"/v1/audio/{paper.id}.mp3",
             verification_status=card.verification_status,
+            full_document=card.full_document,
         ),
         user_state=UserPaperState(),
         ranking_meta=RankingMeta(
@@ -393,4 +453,56 @@ async def get_feed(
     sliced = ranked[offset : offset + limit]
     next_offset = offset + len(sliced)
     next_cursor = str(next_offset) if next_offset < len(ranked) else None
+    return FeedResponse(items=sliced, next_cursor=next_cursor)
+
+
+@router.get("/papers/{paper_id}", response_model=FeedItem)
+async def get_paper_by_id(
+    paper_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> FeedItem:
+    stmt = (
+        select(Paper, PaperCard)
+        .join(PaperCard, PaperCard.paper_id == Paper.id)
+        .where(Paper.id == paper_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    paper, card = row
+    return _row_to_feed_item(paper, card)
+
+
+@router.get("/audio/{paper_id}.mp3")
+async def get_paper_audio(
+    paper_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    cached_path = AUDIO_CACHE_DIR / f"{paper_id}.mp3"
+    if cached_path.exists() and cached_path.stat().st_size > 0:
+        return FileResponse(cached_path, media_type="audio/mpeg")
+
+    stmt = (
+        select(Paper, PaperCard)
+        .join(PaperCard, PaperCard.paper_id == Paper.id)
+        .where(Paper.id == paper_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    paper, card = row
+    turns = await generate_dialogue_turns(
+        title=paper.title,
+        hook_text=str((card.hook or {}).get("text", paper.title)),
+        problem_bullets=list((card.problem or {}).get("bullets", [])),
+        method_bullets=list((card.method or {}).get("bullets", [])),
+        results_bullets=list((card.results or {}).get("bullets", [])),
+        limitations_bullets=list((card.limitations or {}).get("bullets", [])),
+    )
+    out_path, _duration = await synthesize_dialogue_mp3(str(paper.id), turns)
+    card.audio_script = format_dialogue_script(turns)
+    card.audio_url = f"/v1/audio/{paper.id}.mp3"
+    await db.commit()
+    return FileResponse(out_path, media_type="audio/mpeg")
     return FeedResponse(items=sliced, next_cursor=next_cursor)

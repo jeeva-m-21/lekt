@@ -9,7 +9,7 @@ export const MetricChipSchema = z.object({
   dataset: z.string(),
   metric: z.string(),
   value: z.string(),
-  baseline: z.string().optional(),
+  baseline: z.string().nullable().optional(),
 });
 
 export const LayerBulletSchema = z.object({
@@ -29,13 +29,13 @@ export const ResultsLayerSchema = CardLayerSchema.extend({
 
 export const HookSchema = z.object({
   text: z.string(),
-  highlight_metric: z.string().optional(),
+  highlight_metric: z.string().nullable().optional(),
   citations: z.array(CitationSpanSchema).default([]),
 });
 
 export const AuthorSchema = z.object({
   name: z.string(),
-  affiliation: z.string().optional(),
+  affiliation: z.string().nullable().optional(),
 });
 
 export const PaperMetaSchema = z.object({
@@ -57,7 +57,7 @@ export const PaperMetaSchema = z.object({
 export const PaperCardContentSchema = z.object({
   id: z.string().uuid(),
   paper_id: z.string().uuid(),
-  impact_badge: z.string().optional(),
+  impact_badge: z.string().nullable().optional(),
   hook: HookSchema,
   problem: CardLayerSchema,
   method: CardLayerSchema,
@@ -73,6 +73,7 @@ export const PaperCardContentSchema = z.object({
     "repaired",
     "abstract_only_fallback",
   ]),
+  full_document: z.record(z.any()).nullable().optional(),
 });
 
 export const UserPaperStateSchema = z.object({

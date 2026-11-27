@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Menu } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
 import {
@@ -128,6 +129,7 @@ function sortFeedItems(list: FeedItem[], mode: RankingMode): FeedItem[] {
 }
 
 export function FeedList({ items }: FeedListProps) {
+  const router = useRouter();
   const [activeView, setActiveView] = useState<NavView>("feed");
   const [activeTopicId, setActiveTopicId] = useState<string>("all");
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
@@ -144,12 +146,8 @@ export function FeedList({ items }: FeedListProps) {
   const [activeId, setActiveId] = useState<string | null>(
     items[0]?.paper.id ?? null
   );
-  const [readerPaperId, setReaderPaperId] = useState<string | null>(
-    items[0]?.paper.id ?? null
-  );
-  const [readIds, setReadIds] = useState<Record<string, boolean>>(() =>
-    items[0]?.paper.id ? { [items[0].paper.id]: true } : {}
-  );
+  const [readerPaperId, setReaderPaperId] = useState<string | null>(null);
+  const [readIds, setReadIds] = useState<Record<string, boolean>>({});
   const [mutedCategories, setMutedCategories] = useState<
     Record<string, boolean>
   >({});
@@ -516,11 +514,11 @@ export function FeedList({ items }: FeedListProps) {
   };
 
   const openReader = (id: string) => {
-    setReaderPaperId(id);
     setReadIds((prev) => ({ ...prev, [id]: true }));
     void sendInteraction(id, "expand", {
       feedQueryId: activeCustomQuery?.id ?? null,
     });
+    router.push(`/paper/${id}`);
   };
 
   const activeTopic =

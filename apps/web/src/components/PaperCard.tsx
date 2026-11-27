@@ -13,6 +13,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
+import { getApiBaseUrl } from "@/lib/api";
 import { FigureLightbox } from "./FigureLightbox";
 
 const loggedDwellIds = new Set<string>();
@@ -108,19 +109,23 @@ export function PaperCard({
     };
   }, [paper.id, onDwell]);
 
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [audioDuration, setAudioDuration] = useState(card.audio_duration_sec);
+  const audioSrc = card.audio_url
+    ? card.audio_url.startsWith("http")
+      ? card.audio_url
+      : `${getApiBaseUrl()}${card.audio_url}`
+    : `${getApiBaseUrl()}/v1/audio/${paper.id}.mp3`;
+
   useEffect(() => {
-    if (!audioPlaying) return;
-    const interval = window.setInterval(() => {
-      setAudioElapsed((prev) => {
-        if (prev + 1 >= card.audio_duration_sec) {
-          setAudioPlaying(false);
-          return 0;
-        }
-        return prev + 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [audioPlaying, card.audio_duration_sec]);
+    const el = audioRef.current;
+    if (!el || !audioOpen) return;
+    if (audioPlaying) {
+      void el.play().catch(() => setAudioPlaying(false));
+    } else {
+      el.pause();
+    }
+  }, [audioPlaying, audioOpen]);
 
   const expandWithTab = (tab?: PmrcTab) => {
     if (!expanded) {
@@ -215,7 +220,7 @@ export function PaperCard({
           </button>
         </h2>
 
-        {/* 3. Clean 1–2 Sentence Hook (No boxes, no eyebrow clutter) */}
+        {/* 3. Clean 1–2 Sentence Hook (Tight triage) */}
         <p className="mt-2.5 max-w-[58ch] text-[15px] leading-[1.58] text-textSecondary">
           {card.hook.text}
         </p>
@@ -323,6 +328,20 @@ export function PaperCard({
         {/* 5. Progressive Disclosure: Inline 60s Audio Scrubber (Hidden until clicked) */}
         {audioOpen && (
           <div className="mt-4 flex items-center gap-3 rounded-xl border border-borderSubtle bg-elevated/60 px-3 py-2.5">
+            <audio
+              ref={audioRef}
+              src={audioSrc}
+              preload="none"
+              onLoadedMetadata={(e) => {
+                const dur = e.currentTarget.duration;
+                if (Number.isFinite(dur) && dur > 0) setAudioDuration(Math.round(dur));
+              }}
+              onTimeUpdate={(e) => setAudioElapsed(Math.floor(e.currentTarget.currentTime))}
+              onEnded={() => {
+                setAudioPlaying(false);
+                setAudioElapsed(0);
+              }}
+            />
             <button
               type="button"
               onClick={() => setAudioPlaying((p) => !p)}
@@ -346,24 +365,24 @@ export function PaperCard({
             </div>
 
             <span className="font-mono text-[11px] tabular-nums text-textMuted">
-              {formatSeconds(audioElapsed)} / {formatSeconds(card.audio_duration_sec)}
+              {formatSeconds(audioElapsed)} / {formatSeconds(audioDuration)}
             </span>
           </div>
         )}
 
         {/* 6. Minimal Footer Strip */}
-        <div className="mt-4 flex items-center justify-between border-t border-borderSubtle pt-3.5">
-          <div className="flex items-center gap-1.5">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-borderSubtle pt-3.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={onOpenReader}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium lekt-ease transition-all duration-150 active:scale-[0.96] ${
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12px] font-medium lekt-ease transition-all duration-150 active:scale-[0.96] ${
                 isReading
                   ? "bg-accentFocus/15 text-accentFocus"
                   : "bg-elevated/70 text-textPrimary hover:bg-elevated"
               }`}
             >
-              <span>Read</span>
+              <span>Read · {paper.read_time_minutes}m</span>
             </button>
 
             <button

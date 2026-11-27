@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowUpRight,
   Bookmark,
@@ -263,19 +264,15 @@ export function ReaderPane({
               <ArrowUpRight className="h-3 w-3" />
             </a>
           )}
-          <button
-            type="button"
-            onClick={() => setWideMode((w) => !w)}
-            aria-label={wideMode ? "Standard reader width" : "Expand reader width"}
-            title={wideMode ? "Standard width" : "Focus expand"}
-            className="hidden h-7 w-7 items-center justify-center rounded-md text-textMuted lekt-ease transition-colors hover:bg-elevated hover:text-textPrimary lg:flex"
+          <Link
+            href={`/paper/${paper.id}`}
+            aria-label="Expand to full paper view"
+            title="Expand to full paper"
+            className="flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-textMuted lekt-ease transition-colors hover:bg-elevated hover:text-textPrimary"
           >
-            {wideMode ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
-          </button>
+            <Maximize2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Full page</span>
+          </Link>
           <button
             type="button"
             onClick={onClose}

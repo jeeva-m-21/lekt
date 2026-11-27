@@ -9,7 +9,7 @@ interface FigureLightboxProps {
   title: string;
   figureUrl?: string | null;
   caption?: string | null;
-  impactBadge?: string;
+  impactBadge?: string | null;
 }
 
 export function FigureLightbox({

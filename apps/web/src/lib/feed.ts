@@ -1,7 +1,6 @@
-import { FeedResponseSchema, type FeedResponse } from "@lekt/shared";
-import mockFeedData from "@lekt/shared/fixtures/mock_cards.json";
+import { FeedItemSchema, FeedResponseSchema, type FeedItem, type FeedResponse } from "@lekt/shared";
 
-export type FeedSource = "api" | "mock";
+export type FeedSource = "api";
 
 export interface LoadedFeed {
   data: FeedResponse;
@@ -9,30 +8,53 @@ export interface LoadedFeed {
 }
 
 export async function loadInitialFeed(): Promise<LoadedFeed> {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+  const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
 
-  if (apiUrl) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
-      const res = await fetch(`${apiUrl}/v1/feed`, {
-        signal: controller.signal,
-        cache: "no-store",
-      });
-      clearTimeout(timeout);
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(`${apiUrl}/v1/feed`, {
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    clearTimeout(timeout);
 
-      if (res.ok) {
-        const json: unknown = await res.json();
-        const parsed = FeedResponseSchema.safeParse(json);
-        if (parsed.success) {
-          return { data: parsed.data, source: "api" };
-        }
+    if (res.ok) {
+      const json: unknown = await res.json();
+      const parsed = FeedResponseSchema.safeParse(json);
+      if (parsed.success) {
+        return { data: parsed.data, source: "api" };
       }
-    } catch {
-      // Fall back to local mock fixture seamlessly in Sprint 1
     }
+  } catch {
+    // Return empty feed if API is unreachable; never serve mock data
   }
 
-  const parsedMock = FeedResponseSchema.parse(mockFeedData);
-  return { data: parsedMock, source: "mock" };
+  return { data: { items: [], next_cursor: null }, source: "api" };
+}
+
+export async function loadPaperById(paperId: string): Promise<FeedItem | null> {
+  const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(`${apiUrl}/v1/papers/${encodeURIComponent(paperId)}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    clearTimeout(timeout);
+
+    if (res.ok) {
+      const json: unknown = await res.json();
+      const parsed = FeedItemSchema.safeParse(json);
+      if (parsed.success) {
+        return parsed.data;
+      }
+    }
+  } catch {
+    // Return null if API is unreachable
+  }
+
+  return null;
 }
