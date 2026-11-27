@@ -1,8 +1,10 @@
 import type { FeedItem } from "@lekt/shared";
 import mockFeedData from "@lekt/shared/fixtures/mock_cards.json";
 
+declare const process: { env: Record<string, string | undefined> };
+
 export const DEFAULT_API_URL =
-  process.env.EXPO_PUBLIC_API_URL?.trim() || "http://127.0.0.1:8001";
+  process.env.EXPO_PUBLIC_API_URL?.trim() || "https://lekt.onrender.com";
 
 export function getInitialMockFeed(): FeedItem[] {
   const data = mockFeedData as { items?: FeedItem[] };
@@ -14,7 +16,7 @@ export async function fetchMobileFeed(
 ): Promise<FeedItem[] | null> {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
+    const timeout = setTimeout(() => controller.abort(), 20000);
     const res = await fetch(`${apiUrl.replace(/\/$/, "")}/v1/feed`, {
       method: "GET",
       signal: controller.signal,
