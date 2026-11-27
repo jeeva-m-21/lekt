@@ -8,9 +8,9 @@ import {
   EyeOff,
   FolderPlus,
   Headphones,
-  Heart,
   Pause,
   Play,
+  ThumbsUp,
 } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
 import { FigureLightbox } from "./FigureLightbox";
@@ -422,7 +422,7 @@ export function PaperCard({
                   : "text-textMuted hover:bg-elevated/70 hover:text-textPrimary"
               }`}
             >
-              <Heart className={`h-4 w-4 ${liked ? "fill-current" : ""}`} />
+              <ThumbsUp className={`h-4 w-4 ${liked ? "fill-current" : ""}`} />
             </button>
 
             <button

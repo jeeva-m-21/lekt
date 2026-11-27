@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 import {
-  Bookmark,
-  Compass,
+  BookCopy,
+  BookOpen,
   Folder,
-  Layers,
+  Hash,
+  Inbox,
   Moon,
   Plus,
   Search,
-  Sparkles,
   Sun,
   X,
 } from "lucide-react";
@@ -203,7 +203,7 @@ export function Sidebar({
             }`}
           >
             <span className="flex items-center gap-2.5">
-              <Compass className="h-3.5 w-3.5 text-accentSignal" />
+              <BookOpen className="h-3.5 w-3.5 text-accentSignal" />
               For You
             </span>
             <span className="font-mono text-[11px] tabular-nums text-textMuted">
@@ -224,7 +224,7 @@ export function Sidebar({
             }`}
           >
             <span className="flex items-center gap-2.5">
-              <Bookmark className="h-3.5 w-3.5 text-accentFocus" />
+              <Inbox className="h-3.5 w-3.5 text-accentFocus" />
               Reading Queue
             </span>
             <span className="font-mono text-[11px] tabular-nums text-textMuted">
@@ -246,7 +246,7 @@ export function Sidebar({
             }`}
           >
             <span className="flex items-center gap-2.5">
-              <Layers className="h-3.5 w-3.5 text-semanticPass" />
+              <BookCopy className="h-3.5 w-3.5 text-semanticPass" />
               Library
             </span>
             <span className="font-mono text-[11px] tabular-nums text-textMuted">
@@ -361,7 +361,7 @@ export function Sidebar({
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <Sparkles
+                    <Hash
                       className={`h-3.5 w-3.5 shrink-0 ${
                         active ? "text-accentSignal" : "text-textMuted"
                       }`}
@@ -395,7 +395,7 @@ export function Sidebar({
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <Sparkles
+                    <Hash
                       className={`h-3.5 w-3.5 shrink-0 ${
                         active ? "text-accentFocus" : "text-textMuted"
                       }`}

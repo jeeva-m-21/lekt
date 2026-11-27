@@ -4,18 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Bookmark,
+  Brain,
   Check,
   Copy,
+  Eye,
   EyeOff,
   FileText,
   FolderPlus,
   Headphones,
-  Heart,
   Image as ImageIcon,
   Maximize2,
   Minimize2,
   Pause,
   Play,
+  ThumbsUp,
+  Type,
   X,
 } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
@@ -55,12 +58,30 @@ export function ReaderPane({
   const [copiedBibtex, setCopiedBibtex] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [showScript, setShowScript] = useState(false);
+  const [aaOpen, setAaOpen] = useState(false);
+  const [readerFont, setReaderFont] = useState<"sans" | "serif">("sans");
+  const [readerSize, setReaderSize] = useState<"sm" | "md" | "lg">("md");
+  const [recallRevealed, setRecallRevealed] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedFont = localStorage.getItem("lekt_reader_font");
+      const savedSize = localStorage.getItem("lekt_reader_size");
+      if (savedFont === "serif" || savedFont === "sans") setReaderFont(savedFont);
+      if (savedSize === "sm" || savedSize === "md" || savedSize === "lg") {
+        setReaderSize(savedSize);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   useEffect(() => {
     setAudioPlaying(false);
     setCopiedBibtex(false);
     setCopiedMarkdown(false);
     setShowScript(false);
+    setRecallRevealed(false);
     setScrollPct(0);
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
@@ -157,7 +178,80 @@ export function ReaderPane({
           <span>{paper.citation_count} citations</span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="relative flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setAaOpen((v) => !v)}
+            aria-expanded={aaOpen}
+            aria-label="Reader typography settings"
+            title="Typography (Aa)"
+            className={`flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-medium lekt-ease transition-colors ${
+              aaOpen
+                ? "bg-elevated text-textPrimary"
+                : "text-textMuted hover:bg-elevated hover:text-textPrimary"
+            }`}
+          >
+            <Type className="h-3.5 w-3.5" />
+            <span className="font-display text-[12px]">Aa</span>
+          </button>
+
+          {aaOpen && (
+            <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-borderSubtle bg-surface p-3 shadow-lg">
+              <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-textMuted">
+                Typeface
+              </p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1">
+                {(["sans", "serif"] as const).map((font) => (
+                  <button
+                    key={font}
+                    type="button"
+                    onClick={() => {
+                      setReaderFont(font);
+                      try {
+                        localStorage.setItem("lekt_reader_font", font);
+                      } catch {}
+                    }}
+                    className={`rounded-md px-2 py-1 text-[12px] capitalize transition-colors ${
+                      readerFont === font
+                        ? "bg-elevated font-medium text-textPrimary"
+                        : "text-textMuted hover:text-textPrimary"
+                    } ${font === "serif" ? "font-display" : "font-sans"}`}
+                  >
+                    {font}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.08em] text-textMuted">
+                Size
+              </p>
+              <div className="mt-1.5 grid grid-cols-3 gap-1">
+                {([
+                  { key: "sm", label: "Small" },
+                  { key: "md", label: "Medium" },
+                  { key: "lg", label: "Large" },
+                ] as const).map((sz) => (
+                  <button
+                    key={sz.key}
+                    type="button"
+                    onClick={() => {
+                      setReaderSize(sz.key);
+                      try {
+                        localStorage.setItem("lekt_reader_size", sz.key);
+                      } catch {}
+                    }}
+                    className={`rounded-md px-2 py-1 text-[11.5px] transition-colors ${
+                      readerSize === sz.key
+                        ? "bg-elevated font-medium text-textPrimary"
+                        : "text-textMuted hover:text-textPrimary"
+                    }`}
+                  >
+                    {sz.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {paper.oa_pdf_url && (
             <a
               href={paper.oa_pdf_url}
@@ -197,7 +291,15 @@ export function ReaderPane({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-6 py-7 sm:px-8"
+        className={`flex-1 overflow-y-auto px-6 py-7 sm:px-8 ${
+          readerFont === "serif" ? "font-display" : "font-sans"
+        } ${
+          readerSize === "sm"
+            ? "text-[13.5px]"
+            : readerSize === "lg"
+              ? "text-[16px]"
+              : "text-[14.5px]"
+        }`}
       >
         {/* Title & Authors */}
         <header>
@@ -261,7 +363,7 @@ export function ReaderPane({
               }`}
               aria-label="Like"
             >
-              <Heart className={`h-3.5 w-3.5 ${liked ? "fill-current" : ""}`} />
+              <ThumbsUp className={`h-3.5 w-3.5 ${liked ? "fill-current" : ""}`} />
             </button>
             <button
               type="button"
@@ -502,20 +604,50 @@ export function ReaderPane({
           </ul>
         </section>
 
-        {/* 7. Personal Note */}
+        {/* 7. Active Recall & Own-Words Retention */}
         <section className="mt-8 border-t border-borderSubtle pt-5">
+          <div className="rounded-xl border border-borderSubtle bg-elevated/40 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-accentSignal">
+                <Brain className="h-3.5 w-3.5" />
+                Active Recall
+              </span>
+              <button
+                type="button"
+                onClick={() => setRecallRevealed((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[11px] text-textSecondary lekt-ease transition-colors hover:bg-elevated hover:text-textPrimary"
+              >
+                <Eye className="h-3 w-3" />
+                <span>{recallRevealed ? "Hide answer" : "Reveal takeaway"}</span>
+              </button>
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-textSecondary">
+              Before moving on: what core bottleneck does this paper solve, and what is the headline result?
+            </p>
+            {recallRevealed && (
+              <div className="mt-2.5 border-t border-borderSubtle pt-2.5 text-[13px] leading-relaxed text-textPrimary">
+                {primaryMetric && (
+                  <p className="font-mono text-[11px] font-medium text-semanticPass">
+                    {primaryMetric}
+                  </p>
+                )}
+                <p className="mt-1">{card.hook.text}</p>
+              </div>
+            )}
+          </div>
+
           <label
             htmlFor="reader-note"
-            className="block font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-textMuted"
+            className="mt-5 block font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-textMuted"
           >
-            Notes
+            Own Words · 1-Sentence Takeaway
           </label>
           <textarea
             id="reader-note"
             rows={3}
             value={note}
             onChange={(e) => onNoteChange(e.target.value)}
-            placeholder="Write a personal note or implementation takeaway..."
+            placeholder="In one sentence, what is your key takeaway or implementation idea?"
             className="mt-2 w-full rounded-xl border border-borderSubtle bg-canvas px-3.5 py-2.5 text-[13.5px] leading-relaxed text-textPrimary placeholder:text-textMuted focus:border-accentFocus/50 focus:outline-none"
           />
         </section>
