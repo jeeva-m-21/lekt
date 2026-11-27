@@ -1,0 +1,84 @@
+name: Daily arXiv Paper Ingest
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install API dependencies
+        run: pip install --no-cache-dir ./apps/api
+
+      - name: Harvest arXiv & run full-paper Fireworks pipeline
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+          DB_FALLBACK_TO_MOCK: "false"
+          STANDALONE_DEV_MODE: "false"
+        run: |
+          python - <<'PY'
+          import asyncio
+          import sqlalchemy as sa
+          from app.database import async_session_factory
+          from app.models import Paper, PaperCard
+          from app.services.ingest_runner import harvest_and_generate_cards
+          from app.services.full_paper_pipeline import process_paper_full_pipeline
+
+          async def main():
+              async with async_session_factory() as db:
+                  harvest_stats = await harvest_and_generate_cards(db, max_records=10)
+                  print("Harvest stats:", harvest_stats)
+
+                  rows = (await db.execute(
+                      sa.select(Paper, PaperCard)
+                      .join(PaperCard, PaperCard.paper_id == Paper.id)
+                      .where(PaperCard.full_document.is_(None))
+                      .order_by(Paper.ingested_at.desc())
+                      .limit(10)
+                  )).all()
+
+                  upgraded = 0
+                  for paper, card in rows:
+                      if not paper.arxiv_id:
+                          continue
+                      try:
+                          result = await process_paper_full_pipeline(
+                              paper.title, paper.arxiv_id, paper.abstract
+                          )
+                          if not result:
+                              continue
+                          card.hook = result["hook"]
+                          card.problem = result["problem"]
+                          card.method = result["method"]
+                          card.results = result["results"]
+                          card.limitations = result["limitations"]
+                          card.key_figure_url = result["key_figure_url"]
+                          card.key_figure_caption = result["key_figure_caption"]
+                          card.audio_script = result["audio_script"]
+                          card.full_document = result["full_document"]
+                          card.model_version = result["model_version"]
+                          card.verification_status = result["verification_status"]
+                          paper.ar5iv_url = result["full_document"]["source_url"]
+                          await db.commit()
+                          upgraded += 1
+                          print(f"Upgraded {paper.arxiv_id}: {len(result['full_document']['sections'])} sections")
+                      except Exception as exc:
+                          await db.rollback()
+                          print(f"Skipped {paper.arxiv_id}: {type(exc).__name__}: {exc}")
+
+                  print(f"Full-paper upgrades completed: {upgraded}")
+
+          asyncio.run(main())
+          PY
