@@ -1,8 +1,4 @@
-import { notFound } from "next/navigation";
-import { loadPaperById } from "@/lib/feed";
-import { FullPaperView } from "@/components/FullPaperView";
-
-export const dynamic = "force-dynamic";
+import { PaperDetailLoader } from "@/components/PaperDetailLoader";
 
 export default async function PaperDetailPage({
   params,
@@ -10,11 +6,8 @@ export default async function PaperDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const item = await loadPaperById(id);
 
-  if (!item) {
-    notFound();
-  }
-
-  return <FullPaperView item={item} />;
+  // Render immediately without blocking SSR on Render; PaperDetailLoader hydrates
+  // from sessionStorage cache and fetches /v1/papers/:id client-side.
+  return <PaperDetailLoader paperId={id} initialItem={null} />;
 }

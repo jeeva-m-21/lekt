@@ -315,6 +315,37 @@ export async function fetchFeed(params?: {
   }
 }
 
+export async function fetchPaperByIdClient(
+  paperId: string
+): Promise<{ item: FeedItem | null; notFound: boolean }> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 65000);
+    const res = await fetch(
+      `${getApiBaseUrl()}/v1/papers/${encodeURIComponent(paperId)}`,
+      {
+        method: "GET",
+        signal: controller.signal,
+        cache: "no-store",
+      }
+    );
+    window.clearTimeout(timeout);
+    if (res.status === 404) {
+      return { item: null, notFound: true };
+    }
+    if (!res.ok) {
+      return { item: null, notFound: false };
+    }
+    const data = (await res.json()) as FeedItem;
+    if (data && data.paper && data.card) {
+      return { item: data, notFound: false };
+    }
+    return { item: null, notFound: false };
+  } catch {
+    return { item: null, notFound: false };
+  }
+}
+
 export interface SyncPaperStateDelta {
   paper_id: string;
   liked?: boolean;

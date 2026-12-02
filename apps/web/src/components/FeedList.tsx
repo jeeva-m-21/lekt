@@ -367,20 +367,47 @@ export function FeedList({ items }: FeedListProps) {
     },
   });
 
-  // Fetch server-ranked feed when ranking mode or active custom query changes
+  // Fetch server-ranked feed when ranking mode or active custom query changes (with sessionStorage cache so Back nav doesn't reload/shuffle)
   useEffect(() => {
     if (activeView !== "feed") return;
     let cancelled = false;
-    if (items.length === 0 && !remoteFeedItems) {
-      setIsLoadingFeed(true);
+    const cacheKey = `lekt-feed-cache:${rankingMode}:${activeCustomQuery?.id ?? "default"}`;
+
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.sessionStorage.getItem(cacheKey);
+        if (raw) {
+          const cached = JSON.parse(raw) as FeedItem[];
+          if (Array.isArray(cached) && cached.length > 0) {
+            setRemoteFeedItems(cached);
+            setIsLoadingFeed(false);
+            return;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
     }
+
+    setIsLoadingFeed(items.length === 0);
     void fetchFeed({
       queryId: activeCustomQuery?.id,
       mode: rankingMode,
     })
       .then((remote) => {
         if (cancelled) return;
-        setRemoteFeedItems(remote && remote.length > 0 ? remote : null);
+        if (remote && remote.length > 0) {
+          setRemoteFeedItems(remote);
+          if (typeof window !== "undefined") {
+            try {
+              window.sessionStorage.setItem(cacheKey, JSON.stringify(remote));
+            } catch {
+              // ignore storage quota errors
+            }
+          }
+        } else {
+          setRemoteFeedItems(null);
+        }
       })
       .finally(() => {
         if (!cancelled) setIsLoadingFeed(false);
@@ -388,7 +415,7 @@ export function FeedList({ items }: FeedListProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeView, activeCustomQuery?.id, rankingMode, items.length, remoteFeedItems]);
+  }, [activeView, activeCustomQuery?.id, rankingMode]);
 
   const handleToggleLike = (paperId: string) => {
     const nextValue = !likedIds[paperId];
