@@ -13,8 +13,33 @@ import {
   PlusJakartaSans_600SemiBold,
   PlusJakartaSans_700Bold,
 } from "@expo-google-fonts/plus-jakarta-sans";
-import { LEKT_COLORS } from "@lekt/shared";
 import { initOfflineStore } from "../src/lib/offlineStore";
+import { LektThemeProvider, useLektTheme } from "../src/lib/theme";
+import { AudioPlayerProvider } from "../src/lib/audioPlayer";
+import { LibraryProvider } from "../src/lib/libraryStore";
+
+function RootNavigator() {
+  const { mode, colors } = useLektTheme();
+
+  return (
+    <>
+      <StatusBar
+        style={mode === "dark" ? "light" : "dark"}
+        backgroundColor={colors.bgCanvas}
+      />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.bgCanvas },
+        }}
+      >
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="paper/[id]" options={{ headerShown: false }} />
+      </Stack>
+    </>
+  );
+}
 
 export default function RootLayout() {
   useFonts({
@@ -32,17 +57,13 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" backgroundColor={LEKT_COLORS.dark.bgCanvas} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: LEKT_COLORS.dark.bgCanvas },
-        }}
-      >
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="paper/[id]" options={{ headerShown: false }} />
-      </Stack>
+      <LektThemeProvider>
+        <LibraryProvider>
+          <AudioPlayerProvider>
+            <RootNavigator />
+          </AudioPlayerProvider>
+        </LibraryProvider>
+      </LektThemeProvider>
     </SafeAreaProvider>
   );
 }

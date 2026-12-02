@@ -286,7 +286,7 @@ export async function fetchFeed(params?: {
     const url = `${getApiBaseUrl()}/v1/feed${qs ? `?${qs}` : ""}`;
 
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    const timeout = window.setTimeout(() => controller.abort(), 65000);
     const res = await fetch(url, {
       method: "GET",
       signal: controller.signal,

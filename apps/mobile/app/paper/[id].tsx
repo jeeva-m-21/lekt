@@ -4,6 +4,7 @@ import {
   Animated,
   Image,
   Linking,
+  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -14,24 +15,37 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Audio } from "expo-av";
 import {
   ArrowLeft,
+  Bookmark,
+  CheckCircle2,
   ExternalLink,
+  FolderPlus,
   Headphones,
+  Heart,
   Pause,
   Play,
+  X,
 } from "lucide-react-native";
-import { LEKT_COLORS, type FeedItem } from "@lekt/shared";
+import type { FeedItem } from "@lekt/shared";
+import { SaveSheet } from "../../src/components/SaveSheet";
+import { useAudioPlayer } from "../../src/lib/audioPlayer";
+import { formatInlineMath } from "../../src/lib/mathText";
 import {
   DEFAULT_API_URL,
   fetchMobilePaperById,
   getInitialMockFeed,
-  resolveAudioUrl,
 } from "../../src/lib/feedData";
-import { getBookmarkedCards, getCachedAudioUri } from "../../src/lib/offlineStore";
-
-const COLORS = LEKT_COLORS.dark;
+import { useLibrary } from "../../src/lib/libraryStore";
+import {
+  cacheBookmarkedCard,
+  enqueueInteraction,
+  flushOutbox,
+  generateEventId,
+  getBookmarkedCards,
+  removeBookmarkedCard,
+} from "../../src/lib/offlineStore";
+import { useLektTheme } from "../../src/lib/theme";
 
 interface DocBlock {
   type?: string;
@@ -65,18 +79,18 @@ function formatTime(ms: number): string {
 export default function MobilePaperDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { colors } = useLektTheme();
+  const audio = useAudioPlayer();
+  const library = useLibrary();
 
   const [item, setItem] = useState<FeedItem | null>(null);
   const [loading, setLoading] = useState(true);
-  const [disclosure, setDisclosure] = useState<"compact" | "original">(
-    "compact"
-  );
+  const [bookmarked, setBookmarked] = useState(false);
+  const [disclosure, setDisclosure] = useState<"compact" | "original">("compact");
   const [fontScale, setFontScale] = useState<FontScale>("M");
-  const [playingAudio, setPlayingAudio] = useState(false);
-  const [audioLoading, setAudioLoading] = useState(false);
-  const [audioPosMs, setAudioPosMs] = useState(0);
-  const [audioDurMs, setAudioDurMs] = useState(0);
-  const soundRef = useRef<Audio.Sound | null>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+
   const progressAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -85,17 +99,23 @@ export default function MobilePaperDetailScreen() {
 
     async function load() {
       const cached = await getBookmarkedCards();
+      const isCached = cached.some((c) => c.paper.id === paperId);
+      if (active) setBookmarked(isCached);
+
       const localMatch =
         cached.find((c) => c.paper.id === paperId) ??
         getInitialMockFeed().find((m) => m.paper.id === paperId) ??
         null;
       if (active && localMatch) {
         setItem(localMatch);
+        library.seedFromFeed([localMatch]);
       }
 
       const remote = await fetchMobilePaperById(paperId, DEFAULT_API_URL);
       if (active && remote) {
         setItem(remote);
+        library.seedFromFeed([remote]);
+        if (remote.user_state.bookmarked) setBookmarked(true);
       }
       if (active) setLoading(false);
     }
@@ -104,12 +124,8 @@ export default function MobilePaperDetailScreen() {
 
     return () => {
       active = false;
-      if (soundRef.current) {
-        void soundRef.current.unloadAsync();
-        soundRef.current = null;
-      }
     };
-  }, [id]);
+  }, [id, library.seedFromFeed]);
 
   function handleScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -119,65 +135,34 @@ export default function MobilePaperDetailScreen() {
     progressAnim.setValue(pct);
   }
 
-  async function handleToggleAudio() {
-    if (!item || audioLoading) return;
-    try {
-      if (soundRef.current) {
-        if (playingAudio) {
-          await soundRef.current.pauseAsync();
-          setPlayingAudio(false);
-        } else {
-          await soundRef.current.playAsync();
-          setPlayingAudio(true);
-        }
-        return;
-      }
-
-      setAudioLoading(true);
-      await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-      const cachedUri = await getCachedAudioUri(item.paper.id);
-      const uri =
-        cachedUri ??
-        resolveAudioUrl(item.paper.id, item.card.audio_url, DEFAULT_API_URL);
-      const { sound } = await Audio.Sound.createAsync(
-        { uri },
-        { shouldPlay: true },
-        (status) => {
-          if (!status.isLoaded) return;
-          setAudioPosMs(status.positionMillis ?? 0);
-          setAudioDurMs(
-            status.durationMillis ?? item.card.audio_duration_sec * 1000
-          );
-          if (status.didJustFinish) {
-            setPlayingAudio(false);
-            setAudioPosMs(0);
-          }
-        }
-      );
-      soundRef.current = sound;
-      setPlayingAudio(true);
-    } catch {
-      setPlayingAudio(false);
-    } finally {
-      setAudioLoading(false);
-    }
-  }
-
   if (loading && !item) {
     return (
-      <SafeAreaView style={styles.centerContainer}>
-        <ActivityIndicator size="large" color={COLORS.accentSignal} />
-        <Text style={styles.loadingText}>Loading paper...</Text>
+      <SafeAreaView
+        style={[styles.centerContainer, { backgroundColor: colors.bgCanvas }]}
+      >
+        <ActivityIndicator size="large" color={colors.accentSignal} />
+        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
+          Loading paper...
+        </Text>
       </SafeAreaView>
     );
   }
 
   if (!item) {
     return (
-      <SafeAreaView style={styles.centerContainer}>
-        <Text style={styles.errorTitle}>Paper not found</Text>
-        <Pressable onPress={() => router.back()} style={styles.backPill}>
-          <Text style={styles.backPillText}>Back to Feed</Text>
+      <SafeAreaView
+        style={[styles.centerContainer, { backgroundColor: colors.bgCanvas }]}
+      >
+        <Text style={[styles.errorTitle, { color: colors.textPrimary }]}>
+          Paper not found
+        </Text>
+        <Pressable
+          onPress={() => router.back()}
+          style={[styles.backPill, { backgroundColor: colors.accentSignal }]}
+        >
+          <Text style={[styles.backPillText, { color: colors.bgCanvas }]}>
+            Back to Feed
+          </Text>
         </Pressable>
       </SafeAreaView>
     );
@@ -188,8 +173,25 @@ export default function MobilePaperDetailScreen() {
     | { sections?: DocSection[] }
     | null
     | undefined;
-  const docSections = Array.isArray(fullDoc?.sections) ? fullDoc.sections : [];
+  const docSections = (Array.isArray(fullDoc?.sections) ? fullDoc.sections : []).filter(
+    (sec) => {
+      const hasSummary = Boolean(sec.compact_summary?.trim());
+      const hasBlocks = Array.isArray(sec.blocks) && sec.blocks.some((b) => Boolean(b.text?.trim() || b.latex?.trim()));
+      return hasSummary || hasBlocks;
+    }
+  );
   const typo = SCALE_MAP[fontScale];
+
+  const isThisAudio = audio.activePaperId === paper.id;
+  const isPlaying = isThisAudio && audio.isPlaying;
+  const isAudioLoading = isThisAudio && audio.isLoading;
+  const audioProgressPct =
+    isThisAudio && audio.durationMs > 0
+      ? Math.min(100, Math.round((audio.positionMs / audio.durationMs) * 100))
+      : 0;
+
+  const liked = Boolean(library.likedIds[paper.id]);
+  const saved = library.isPaperSaved(paper.id);
 
   const progressWidth = progressAnim.interpolate({
     inputRange: [0, 1],
@@ -200,55 +202,119 @@ export default function MobilePaperDetailScreen() {
     setFontScale((prev) => (prev === "S" ? "M" : prev === "M" ? "L" : "S"));
   };
 
+  const handleToggleLike = () => {
+    const next = !liked;
+    library.setLiked(paper.id, next);
+    void enqueueInteraction({
+      id: generateEventId(),
+      paper_id: paper.id,
+      feed_query_id: null,
+      interaction_type: next ? "like" : "unlike",
+      dwell_ms: null,
+      client_ts: new Date().toISOString(),
+    }).then(() => flushOutbox(DEFAULT_API_URL));
+  };
+
+  const handleToggleBookmark = () => {
+    const next = !bookmarked;
+    setBookmarked(next);
+    if (next) {
+      void cacheBookmarkedCard(item);
+    } else {
+      void removeBookmarkedCard(paper.id);
+    }
+    void enqueueInteraction({
+      id: generateEventId(),
+      paper_id: paper.id,
+      feed_query_id: null,
+      interaction_type: next ? "bookmark" : "unbookmark",
+      dwell_ms: null,
+      client_ts: new Date().toISOString(),
+    }).then(() => flushOutbox(DEFAULT_API_URL));
+  };
+
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.bgCanvas }]}
+      edges={["top"]}
+    >
       {/* Sticky Top Reader Bar */}
-      <View style={styles.topBarWrap}>
+      <View style={[styles.topBarWrap, { backgroundColor: colors.bgCanvas }]}>
         <View style={styles.topBar}>
           <Pressable
             onPress={() => router.back()}
             style={styles.backBtn}
             accessibilityLabel="Back to feed"
           >
-            <ArrowLeft size={18} color={COLORS.textPrimary} />
-            <Text style={styles.backBtnText}>Feed</Text>
+            <ArrowLeft size={18} color={colors.textPrimary} />
+            <Text style={[styles.backBtnText, { color: colors.textPrimary }]}>
+              Feed
+            </Text>
           </Pressable>
 
           <View style={styles.topRightControls}>
             <Pressable
               onPress={cycleFontScale}
-              style={styles.aaBtn}
+              style={[
+                styles.aaBtn,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
               accessibilityLabel="Cycle reading text size"
             >
-              <Text style={styles.aaBtnText}>Aa · {fontScale}</Text>
+              <Text style={[styles.aaBtnText, { color: colors.textPrimary }]}>
+                Aa · {fontScale}
+              </Text>
             </Pressable>
 
-            <View style={styles.disclosureGroup}>
-              {(["compact", "original"] as const).map((mode) => (
-                <Pressable
-                  key={mode}
-                  onPress={() => setDisclosure(mode)}
-                  style={[
-                    styles.disclosureBtn,
-                    disclosure === mode ? styles.disclosureBtnActive : null,
-                  ]}
-                >
-                  <Text
+            <View
+              style={[
+                styles.disclosureGroup,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
+            >
+              {(["compact", "original"] as const).map((mode) => {
+                const active = disclosure === mode;
+                return (
+                  <Pressable
+                    key={mode}
+                    onPress={() => setDisclosure(mode)}
                     style={[
-                      styles.disclosureText,
-                      disclosure === mode ? styles.disclosureTextActive : null,
+                      styles.disclosureBtn,
+                      active ? { backgroundColor: colors.accentSignal } : null,
                     ]}
                   >
-                    {mode === "compact" ? "Compact" : "Original"}
-                  </Text>
-                </Pressable>
-              ))}
+                    <Text
+                      style={[
+                        styles.disclosureText,
+                        {
+                          color: active
+                            ? colors.bgCanvas
+                            : colors.textSecondary,
+                        },
+                      ]}
+                    >
+                      {mode === "compact" ? "Compact" : "Original"}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
         </View>
-        <View style={styles.progressTrack}>
+        <View
+          style={[styles.progressTrack, { backgroundColor: colors.borderSubtle }]}
+        >
           <Animated.View
-            style={[styles.progressFill, { width: progressWidth }]}
+            style={[
+              styles.progressFill,
+              { backgroundColor: colors.accentSignal, width: progressWidth },
+            ]}
           />
         </View>
       </View>
@@ -260,72 +326,158 @@ export default function MobilePaperDetailScreen() {
         scrollEventThrottle={16}
       >
         {/* Metadata */}
-        <Text style={styles.metaLine}>
+        <Text style={[styles.metaLine, { color: colors.textMuted }]}>
           {paper.venue ?? paper.categories[0] ?? "arXiv"} ·{" "}
           {paper.arxiv_id ?? paper.published_at.slice(0, 4)} ·{" "}
           {paper.read_time_minutes} min read
         </Text>
 
         {/* Title & Authors */}
-        <Text style={styles.title}>{paper.title}</Text>
-        <Text style={styles.authors}>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>
+          {paper.title}
+        </Text>
+        <Text style={[styles.authors, { color: colors.textSecondary }]}>
           {paper.authors.map((a) => a.name).join(", ")}
         </Text>
 
-        {/* Action Strip: 60s Audio Brief + Source PDF */}
+        {/* Action Strip */}
         <View style={styles.actionStrip}>
           <Pressable
-            onPress={() => void handleToggleAudio()}
-            style={styles.audioBtn}
+            onPress={() =>
+              void audio.togglePlay(
+                paper.id,
+                card.audio_url,
+                card.audio_duration_sec
+              )
+            }
+            style={[styles.audioBtn, { backgroundColor: colors.accentSignal }]}
           >
-            {audioLoading ? (
-              <ActivityIndicator size="small" color={COLORS.bgCanvas} />
-            ) : playingAudio ? (
-              <Pause size={15} color={COLORS.bgCanvas} />
+            {isAudioLoading ? (
+              <ActivityIndicator size="small" color={colors.bgCanvas} />
+            ) : isPlaying ? (
+              <Pause size={14} color={colors.bgCanvas} />
             ) : (
-              <Play size={15} color={COLORS.bgCanvas} />
+              <Play size={14} color={colors.bgCanvas} />
             )}
-            <Headphones size={15} color={COLORS.bgCanvas} />
-            <Text style={styles.audioBtnText}>
-              {playingAudio || audioPosMs > 0
-                ? `${formatTime(audioPosMs)} / ${formatTime(
-                    audioDurMs || card.audio_duration_sec * 1000
+            <Headphones size={14} color={colors.bgCanvas} />
+            <Text style={[styles.audioBtnText, { color: colors.bgCanvas }]}>
+              {isThisAudio
+                ? `${formatTime(audio.positionMs)} / ${formatTime(
+                    audio.durationMs || card.audio_duration_sec * 1000
                   )}`
-                : `Play ${card.audio_duration_sec}s brief`}
+                : `${card.audio_duration_sec}s brief`}
             </Text>
           </Pressable>
 
           {paper.oa_pdf_url ? (
             <Pressable
               onPress={() => void Linking.openURL(paper.oa_pdf_url!)}
-              style={styles.pdfBtn}
+              style={[
+                styles.pdfBtn,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
             >
-              <ExternalLink size={14} color={COLORS.textPrimary} />
-              <Text style={styles.pdfBtnText}>PDF</Text>
+              <ExternalLink size={14} color={colors.textPrimary} />
+              <Text style={[styles.pdfBtnText, { color: colors.textPrimary }]}>
+                PDF
+              </Text>
             </Pressable>
           ) : null}
+
+          <View style={styles.readerQuickActions}>
+            <Pressable onPress={handleToggleLike} hitSlop={8}>
+              <Heart
+                size={18}
+                color={liked ? colors.semanticWarn : colors.textMuted}
+                fill={liked ? colors.semanticWarn : "transparent"}
+              />
+            </Pressable>
+            <Pressable onPress={handleToggleBookmark} hitSlop={8}>
+              <Bookmark
+                size={18}
+                color={bookmarked ? colors.accentSignal : colors.textMuted}
+                fill={bookmarked ? colors.accentSignal : "transparent"}
+              />
+            </Pressable>
+            <Pressable onPress={() => setSaveOpen(true)} hitSlop={8}>
+              {saved ? (
+                <CheckCircle2 size={18} color={colors.semanticPass} />
+              ) : (
+                <FolderPlus size={18} color={colors.textMuted} />
+              )}
+            </Pressable>
+          </View>
         </View>
+
+        {/* Active Audio Progress Bar */}
+        {isThisAudio ? (
+          <View
+            style={[
+              styles.audioTrack,
+              { backgroundColor: colors.borderSubtle },
+            ]}
+          >
+            <View
+              style={[
+                styles.audioTrackFill,
+                {
+                  backgroundColor: colors.accentSignal,
+                  width: `${audioProgressPct}%`,
+                },
+              ]}
+            />
+          </View>
+        ) : null}
 
         {/* 30s Hook */}
-        <View style={styles.hookCard}>
-          <Text style={styles.hookTag}>30-SECOND HOOK</Text>
-          <Text style={styles.hookBody}>{card.hook.text}</Text>
+        <View
+          style={[
+            styles.hookCard,
+            {
+              backgroundColor: colors.bgSurface,
+              borderColor: colors.borderSubtle,
+            },
+          ]}
+        >
+          <Text style={[styles.hookTag, { color: colors.accentSignal }]}>
+            TL;DR
+          </Text>
+          <Text style={[styles.hookBody, { color: colors.textPrimary }]}>
+            {formatInlineMath(card.hook.text)}
+          </Text>
         </View>
 
-        {/* Key Figure if present */}
+        {/* Key Figure with Tap-to-Zoom */}
         {card.key_figure_url ? (
-          <View style={styles.figureCard}>
+          <Pressable
+            onPress={() => setLightboxOpen(true)}
+            style={[
+              styles.figureCard,
+              {
+                backgroundColor: colors.bgSurface,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+          >
             <Image
               source={{ uri: card.key_figure_url }}
-              style={styles.figureImage}
+              style={[
+                styles.figureImage,
+                { backgroundColor: colors.bgElevated },
+              ]}
               resizeMode="contain"
             />
             {card.key_figure_caption ? (
-              <Text style={styles.figureCaption}>
+              <Text
+                style={[styles.figureCaption, { color: colors.textSecondary }]}
+              >
                 {card.key_figure_caption}
               </Text>
             ) : null}
-          </View>
+          </Pressable>
         ) : null}
 
         {/* Structured Full Document OR PMRC Layers */}
@@ -333,14 +485,20 @@ export default function MobilePaperDetailScreen() {
           <View style={styles.sectionsList}>
             {docSections.map((sec, idx) => (
               <View key={sec.id ?? idx} style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>
+                <Text
+                  style={[styles.sectionTitle, { color: colors.textPrimary }]}
+                >
                   {sec.title ?? `Section ${idx + 1}`}
                 </Text>
                 {disclosure === "compact" && sec.compact_summary ? (
                   <Text
                     style={[
                       styles.bodyText,
-                      { fontSize: typo.body, lineHeight: typo.line },
+                      {
+                        color: colors.textSecondary,
+                        fontSize: typo.body,
+                        lineHeight: typo.line,
+                      },
                     ]}
                   >
                     {sec.compact_summary}
@@ -350,8 +508,24 @@ export default function MobilePaperDetailScreen() {
                     {(sec.blocks ?? []).map((b, bIdx) => {
                       if (b.type === "equation" && b.latex) {
                         return (
-                          <View key={bIdx} style={styles.equationBox}>
-                            <Text style={styles.equationText}>{b.latex}</Text>
+                          <View
+                            key={bIdx}
+                            style={[
+                              styles.equationBox,
+                              {
+                                backgroundColor: colors.bgSurface,
+                                borderLeftColor: colors.accentSignal,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.equationText,
+                                { color: colors.textPrimary },
+                              ]}
+                            >
+                              {formatInlineMath(b.latex)}
+                            </Text>
                           </View>
                         );
                       }
@@ -361,10 +535,14 @@ export default function MobilePaperDetailScreen() {
                             key={bIdx}
                             style={[
                               styles.bodyText,
-                              { fontSize: typo.body, lineHeight: typo.line },
+                              {
+                                color: colors.textSecondary,
+                                fontSize: typo.body,
+                                lineHeight: typo.line,
+                              },
                             ]}
                           >
-                            {b.text}
+                            {formatInlineMath(b.text)}
                           </Text>
                         );
                       }
@@ -386,17 +564,32 @@ export default function MobilePaperDetailScreen() {
               ] as const
             ).map(([label, layer]) => (
               <View key={label} style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>{label}</Text>
+                <Text
+                  style={[styles.sectionTitle, { color: colors.textPrimary }]}
+                >
+                  {label}
+                </Text>
                 {layer.bullets.map((b, idx) => (
                   <Text
                     key={idx}
                     style={[
                       styles.bodyText,
-                      { fontSize: typo.body, lineHeight: typo.line },
+                      {
+                        color: colors.textSecondary,
+                        fontSize: typo.body,
+                        lineHeight: typo.line,
+                      },
                     ]}
                   >
-                    <Text style={styles.bulletLead}>{b.lead} </Text>
-                    {b.text}
+                    <Text
+                      style={{
+                        color: colors.textPrimary,
+                        fontFamily: "PlusJakartaSans_600SemiBold",
+                      }}
+                    >
+                      {formatInlineMath(b.lead)}{" "}
+                    </Text>
+                    {formatInlineMath(b.text)}
                   </Text>
                 ))}
               </View>
@@ -404,6 +597,55 @@ export default function MobilePaperDetailScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* Figure Lightbox Modal */}
+      {card.key_figure_url ? (
+        <Modal
+          visible={lightboxOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setLightboxOpen(false)}
+        >
+          <View style={styles.lightboxBackdrop}>
+            <Pressable
+              onPress={() => setLightboxOpen(false)}
+              style={styles.lightboxClose}
+            >
+              <X size={22} color="#FFFFFF" />
+            </Pressable>
+            <Image
+              source={{ uri: card.key_figure_url }}
+              style={styles.lightboxImg}
+              resizeMode="contain"
+            />
+            {card.key_figure_caption ? (
+              <Text style={styles.lightboxCaption}>
+                {card.key_figure_caption}
+              </Text>
+            ) : null}
+          </View>
+        </Modal>
+      ) : null}
+
+      <SaveSheet
+        visible={saveOpen}
+        paperTitle={paper.title}
+        collections={library.collections}
+        initialCollectionIds={library.paperCollections[paper.id] ?? []}
+        onAddCollection={library.addCollection}
+        onSave={(collectionIds) => {
+          library.setPaperCollectionsForId(item, collectionIds);
+          void enqueueInteraction({
+            id: generateEventId(),
+            paper_id: paper.id,
+            feed_query_id: null,
+            interaction_type: collectionIds.length > 0 ? "save" : "unsave",
+            dwell_ms: null,
+            client_ts: new Date().toISOString(),
+          }).then(() => flushOutbox(DEFAULT_API_URL));
+        }}
+        onClose={() => setSaveOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -411,39 +653,32 @@ export default function MobilePaperDetailScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.bgCanvas,
   },
   centerContainer: {
     flex: 1,
-    backgroundColor: COLORS.bgCanvas,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
   },
   loadingText: {
     marginTop: 12,
-    color: COLORS.textSecondary,
+    fontFamily: "PlusJakartaSans_400Regular",
     fontSize: 15,
   },
   errorTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 18,
-    fontWeight: "600",
+    fontFamily: "Newsreader_600SemiBold",
+    fontSize: 20,
     marginBottom: 14,
   },
   backPill: {
-    backgroundColor: COLORS.accentSignal,
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 10,
   },
   backPillText: {
-    color: COLORS.bgCanvas,
-    fontWeight: "600",
+    fontFamily: "PlusJakartaSans_600SemiBold",
   },
-  topBarWrap: {
-    backgroundColor: COLORS.bgCanvas,
-  },
+  topBarWrap: {},
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -457,81 +692,66 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   aaBtn: {
-    backgroundColor: COLORS.bgSurface,
     borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   aaBtnText: {
-    color: COLORS.textPrimary,
+    fontFamily: "PlusJakartaSans_600SemiBold",
     fontSize: 12.5,
-    fontWeight: "600",
   },
   progressTrack: {
     height: 2,
     width: "100%",
-    backgroundColor: COLORS.borderSubtle,
   },
   progressFill: {
     height: 2,
-    backgroundColor: COLORS.accentSignal,
   },
   backBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingVertical: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
   },
   backBtnText: {
-    color: COLORS.textPrimary,
+    fontFamily: "PlusJakartaSans_500Medium",
     fontSize: 15,
-    fontWeight: "500",
   },
   disclosureGroup: {
     flexDirection: "row",
-    backgroundColor: COLORS.bgSurface,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
     padding: 2,
   },
   disclosureBtn: {
     paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingVertical: 5,
     borderRadius: 6,
   },
-  disclosureBtnActive: {
-    backgroundColor: COLORS.accentSignal,
-  },
   disclosureText: {
-    color: COLORS.textSecondary,
+    fontFamily: "PlusJakartaSans_600SemiBold",
     fontSize: 12.5,
-    fontWeight: "600",
-  },
-  disclosureTextActive: {
-    color: COLORS.bgCanvas,
   },
   scrollContent: {
     padding: 18,
     paddingBottom: 56,
   },
   metaLine: {
-    color: COLORS.textMuted,
-    fontSize: 13,
+    fontFamily: "PlusJakartaSans_500Medium",
+    fontSize: 12.5,
     marginBottom: 8,
   },
   title: {
-    color: COLORS.textPrimary,
     fontFamily: "Newsreader_600SemiBold",
     fontSize: 26,
     lineHeight: 33,
+    letterSpacing: -0.3,
     marginBottom: 8,
   },
   authors: {
-    color: COLORS.textSecondary,
+    fontFamily: "PlusJakartaSans_400Regular",
     fontSize: 14,
     lineHeight: 20,
     marginBottom: 16,
@@ -539,75 +759,80 @@ const styles = StyleSheet.create({
   actionStrip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginBottom: 18,
+    gap: 8,
+    marginBottom: 14,
   },
   audioBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    backgroundColor: COLORS.accentSignal,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     borderRadius: 10,
   },
   audioBtnText: {
-    color: COLORS.bgCanvas,
-    fontSize: 14,
-    fontWeight: "600",
+    fontFamily: "PlusJakartaSans_600SemiBold",
+    fontSize: 13.5,
   },
   pdfBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: COLORS.bgSurface,
+    gap: 5,
     borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     borderRadius: 10,
   },
   pdfBtnText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: "500",
+    fontFamily: "PlusJakartaSans_600SemiBold",
+    fontSize: 13.5,
+  },
+  readerQuickActions: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 14,
+  },
+  audioTrack: {
+    height: 3,
+    borderRadius: 2,
+    overflow: "hidden",
+    marginBottom: 16,
+  },
+  audioTrackFill: {
+    height: 3,
   },
   hookCard: {
-    backgroundColor: COLORS.bgSurface,
     borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
     borderRadius: 12,
     padding: 14,
     marginBottom: 22,
   },
   hookTag: {
-    color: COLORS.accentSignal,
+    fontFamily: "PlusJakartaSans_700Bold",
     fontSize: 11,
-    fontWeight: "700",
     letterSpacing: 0.8,
     marginBottom: 6,
   },
   hookBody: {
-    color: COLORS.textPrimary,
+    fontFamily: "PlusJakartaSans_400Regular",
     fontSize: 15,
     lineHeight: 22,
   },
   figureCard: {
-    backgroundColor: COLORS.bgSurface,
     borderWidth: 1,
-    borderColor: COLORS.borderSubtle,
     borderRadius: 12,
-    padding: 12,
+    padding: 10,
     marginBottom: 22,
   },
   figureImage: {
     width: "100%",
     height: 200,
     borderRadius: 8,
-    backgroundColor: COLORS.bgElevated,
   },
   figureCaption: {
-    color: COLORS.textSecondary,
+    fontFamily: "PlusJakartaSans_400Regular",
     fontSize: 12.5,
     lineHeight: 18,
     marginTop: 8,
@@ -619,31 +844,48 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sectionTitle: {
-    color: COLORS.textPrimary,
     fontFamily: "Newsreader_600SemiBold",
-    fontSize: 20,
+    fontSize: 21,
   },
   blocksStack: {
     gap: 12,
   },
   bodyText: {
-    color: COLORS.textSecondary,
     fontFamily: "PlusJakartaSans_400Regular",
   },
-  bulletLead: {
-    color: COLORS.textPrimary,
-    fontWeight: "600",
-  },
   equationBox: {
-    backgroundColor: COLORS.bgSurface,
     borderLeftWidth: 3,
-    borderLeftColor: COLORS.accentSignal,
     padding: 12,
     borderRadius: 6,
   },
   equationText: {
-    color: COLORS.textPrimary,
     fontSize: 13.5,
     fontFamily: "monospace",
+  },
+  lightboxBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.92)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  lightboxClose: {
+    position: "absolute",
+    top: 48,
+    right: 20,
+    padding: 8,
+    zIndex: 10,
+  },
+  lightboxImg: {
+    width: "100%",
+    height: "65%",
+  },
+  lightboxCaption: {
+    color: "#D6D1C7",
+    fontFamily: "PlusJakartaSans_400Regular",
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    marginTop: 14,
   },
 });

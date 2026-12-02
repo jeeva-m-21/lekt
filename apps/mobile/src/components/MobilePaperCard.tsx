@@ -1,10 +1,18 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useRouter } from "expo-router";
-import { Audio } from "expo-av";
 import {
   Bookmark,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FolderPlus,
   Headphones,
   Heart,
@@ -12,9 +20,10 @@ import {
   Play,
   WifiOff,
 } from "lucide-react-native";
-import { LEKT_COLORS, type FeedItem } from "@lekt/shared";
-import { DEFAULT_API_URL, resolveAudioUrl } from "../lib/feedData";
-import { getCachedAudioUri } from "../lib/offlineStore";
+import type { FeedItem } from "@lekt/shared";
+import { useAudioPlayer } from "../lib/audioPlayer";
+import { formatInlineMath } from "../lib/mathText";
+import { useLektTheme } from "../lib/theme";
 
 type PmrcLayerKey = "problem" | "method" | "results" | "limitations";
 
@@ -22,7 +31,7 @@ const PMRC_TABS: ReadonlyArray<{ key: PmrcLayerKey; label: string }> = [
   { key: "problem", label: "Problem" },
   { key: "method", label: "Method" },
   { key: "results", label: "Results" },
-  { key: "limitations", label: "Limits" },
+  { key: "limitations", label: "Caveats" },
 ];
 
 export interface MobilePaperCardProps {
@@ -31,12 +40,18 @@ export interface MobilePaperCardProps {
   bookmarked: boolean;
   saved: boolean;
   offlineReady?: boolean;
+  defaultExpanded?: boolean;
   onToggleLike: (item: FeedItem) => void;
   onToggleBookmark: (item: FeedItem) => void;
   onSaveToCollection: (item: FeedItem) => void;
 }
 
-const COLORS = LEKT_COLORS.dark;
+function formatSec(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${min}:${sec.toString().padStart(2, "0")}`;
+}
 
 export function MobilePaperCard({
   item,
@@ -44,247 +59,448 @@ export function MobilePaperCard({
   bookmarked,
   saved,
   offlineReady = false,
+  defaultExpanded = false,
   onToggleLike,
   onToggleBookmark,
   onSaveToCollection,
 }: MobilePaperCardProps) {
   const router = useRouter();
+  const { colors } = useLektTheme();
+  const audio = useAudioPlayer();
+
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [activeLayer, setActiveLayer] = useState<PmrcLayerKey>("problem");
-  const [playingAudio, setPlayingAudio] = useState(false);
-  const soundRef = useRef<Audio.Sound | null>(null);
+
   const { paper, card } = item;
+  const isThisAudio = audio.activePaperId === paper.id;
+  const isPlaying = isThisAudio && audio.isPlaying;
+  const isAudioLoading = isThisAudio && audio.isLoading;
 
-  useEffect(() => {
-    return () => {
-      if (soundRef.current) {
-        void soundRef.current.unloadAsync();
-        soundRef.current = null;
-      }
-    };
-  }, []);
-
-  async function handleToggleAudio() {
-    try {
-      if (soundRef.current) {
-        if (playingAudio) {
-          await soundRef.current.pauseAsync();
-          setPlayingAudio(false);
-        } else {
-          await soundRef.current.playAsync();
-          setPlayingAudio(true);
-        }
-        return;
-      }
-      await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-      const cachedUri = await getCachedAudioUri(paper.id);
-      const uri =
-        cachedUri ?? resolveAudioUrl(paper.id, card.audio_url, DEFAULT_API_URL);
-      const { sound } = await Audio.Sound.createAsync(
-        { uri },
-        { shouldPlay: true },
-        (status) => {
-          if (status.isLoaded && status.didJustFinish) {
-            setPlayingAudio(false);
-          }
-        }
-      );
-      soundRef.current = sound;
-      setPlayingAudio(true);
-    } catch {
-      setPlayingAudio(false);
-    }
-  }
+  const leadAuthor = paper.authors[0]?.name ?? "Unknown";
+  const authorSummary =
+    paper.authors.length > 1 ? `${leadAuthor} et al.` : leadAuthor;
+  const venueOrCat = paper.venue ?? paper.categories[0] ?? "arXiv";
+  const year = paper.published_at.slice(0, 4);
+  const primaryMetric = card.hook.highlight_metric ?? card.impact_badge;
 
   const layerContent = card[activeLayer];
-  const authorLine =
-    paper.authors.length > 0
-      ? paper.authors
-          .slice(0, 3)
-          .map((a) => a.name)
-          .join(", ") + (paper.authors.length > 3 ? " et al." : "")
-      : "Unknown authors";
+  const bullets = layerContent.bullets.slice(0, 3);
+
+  const progressPct =
+    isThisAudio && audio.durationMs > 0
+      ? Math.min(100, Math.round((audio.positionMs / audio.durationMs) * 100))
+      : 0;
 
   return (
-    <View style={styles.card}>
-      {/* Top Badges Row */}
-      <View style={styles.topRow}>
-        <View style={styles.badgeGroup}>
-          {card.impact_badge ? (
-            <View style={styles.impactBadge}>
-              <Text style={styles.impactBadgeText}>{card.impact_badge}</Text>
-            </View>
-          ) : null}
-          {offlineReady ? (
-            <View style={styles.offlineBadge}>
-              <WifiOff size={11} color={COLORS.semanticPass} />
-              <Text style={styles.offlineBadgeText}>Offline Ready</Text>
-            </View>
-          ) : null}
-        </View>
-        <Text style={styles.metaText}>
-          {paper.venue ?? paper.categories[0] ?? "arXiv"} ·{" "}
-          {paper.read_time_minutes}m
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.bgSurface,
+          borderColor: colors.borderSubtle,
+        },
+      ]}
+    >
+      {/* 1. Quiet Single-Line Metadata */}
+      <View style={styles.metaRow}>
+        <Text
+          style={[styles.metaText, { color: colors.textMuted }]}
+          numberOfLines={1}
+        >
+          <Text style={{ color: colors.textSecondary, fontWeight: "600" }}>
+            {venueOrCat}
+          </Text>
+          {" · "}
+          {authorSummary}
+          {" · "}
+          {year}
         </Text>
+
+        <View style={styles.metaRight}>
+          {offlineReady ? (
+            <View style={styles.offlineDotWrap}>
+              <WifiOff size={11} color={colors.semanticPass} />
+            </View>
+          ) : null}
+          {primaryMetric ? (
+            <Text
+              style={[styles.primaryMetric, { color: colors.accentSignal }]}
+              numberOfLines={1}
+            >
+              {primaryMetric}
+            </Text>
+          ) : (
+            <Text style={[styles.readTime, { color: colors.textMuted }]}>
+              {paper.read_time_minutes}m
+            </Text>
+          )}
+        </View>
       </View>
 
-      {/* Title & Authors */}
+      {/* 2. Editorial Title */}
       <Pressable
         onPress={() => router.push(`/paper/${paper.id}`)}
         accessibilityRole="button"
         accessibilityLabel={`Open ${paper.title}`}
       >
-        <Text style={styles.title}>{paper.title}</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>
+          {paper.title}
+        </Text>
       </Pressable>
-      <Text style={styles.authors} numberOfLines={1}>
-        {authorLine} · {paper.published_at.slice(0, 4)}
+
+      {/* 3. Clean 1-2 Sentence Hook */}
+      <Text style={[styles.hookText, { color: colors.textSecondary }]}>
+        {formatInlineMath(card.hook.text)}
       </Text>
 
-      {/* 30s Hook */}
-      <View style={styles.hookBox}>
-        <View style={styles.hookHeader}>
-          <Text style={styles.hookLabel}>30S HOOK</Text>
-          {card.hook.highlight_metric ? (
-            <View style={styles.highlightChip}>
-              <Text style={styles.highlightChipText}>
-                {card.hook.highlight_metric}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-        <Text style={styles.hookText}>{card.hook.text}</Text>
-      </View>
+      {/* 4. Progressive Disclosure: PMRC Breakdown */}
+      {expanded ? (
+        <View
+          style={[
+            styles.pmrcContainer,
+            { borderTopColor: colors.borderSubtle },
+          ]}
+        >
+          <View
+            style={[
+              styles.segmentedRow,
+              { backgroundColor: colors.bgElevated },
+            ]}
+          >
+            {PMRC_TABS.map((tab) => {
+              const isActive = activeLayer === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => setActiveLayer(tab.key)}
+                  style={[
+                    styles.segmentPill,
+                    isActive
+                      ? {
+                          backgroundColor: colors.bgSurface,
+                          borderColor: colors.borderSubtle,
+                          borderWidth: 1,
+                        }
+                      : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentPillText,
+                      {
+                        color: isActive
+                          ? colors.textPrimary
+                          : colors.textMuted,
+                      },
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
 
-      {/* PMRC Segmented Pills */}
-      <View style={styles.segmentedRow}>
-        {PMRC_TABS.map((tab) => {
-          const isActive = activeLayer === tab.key;
-          return (
-            <Pressable
-              key={tab.key}
-              onPress={() => setActiveLayer(tab.key)}
-              style={[
-                styles.segmentPill,
-                isActive ? styles.segmentPillActive : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.segmentPillText,
-                  isActive ? styles.segmentPillTextActive : null,
-                ]}
-              >
-                {tab.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+          <View style={styles.layerBody}>
+            {bullets.map((bullet, idx) => (
+              <View key={`${activeLayer}-${idx}`} style={styles.bulletRow}>
+                <Text
+                  style={[styles.bulletText, { color: colors.textSecondary }]}
+                >
+                  <Text
+                    style={{
+                      color: colors.textPrimary,
+                      fontFamily: "PlusJakartaSans_600SemiBold",
+                    }}
+                  >
+                    {formatInlineMath(bullet.lead)}{" "}
+                  </Text>
+                  {formatInlineMath(bullet.text)}
+                </Text>
+                {bullet.chips.length > 0 ? (
+                  <View style={styles.chipsRow}>
+                    {bullet.chips.map((chip) => (
+                      <View
+                        key={chip}
+                        style={[
+                          styles.metricChip,
+                          {
+                            backgroundColor: colors.bgElevated,
+                            borderColor: colors.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.metricChipText,
+                            { color: colors.accentFocus },
+                          ]}
+                        >
+                          {chip}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ))}
 
-      {/* Active PMRC Layer Bullets */}
-      <View style={styles.layerBody}>
-        {layerContent.bullets.map((bullet, idx) => (
-          <View key={`${activeLayer}-${idx}`} style={styles.bulletRow}>
-            <Text style={styles.bulletText}>
-              <Text style={styles.bulletLead}>{bullet.lead} </Text>
-              {bullet.text}
-            </Text>
-            {bullet.chips.length > 0 ? (
-              <View style={styles.chipsRow}>
-                {bullet.chips.map((chip) => (
-                  <View key={chip} style={styles.metricChip}>
-                    <Text style={styles.metricChipText}>{chip}</Text>
+            {activeLayer === "results" && card.results.metrics.length > 0 ? (
+              <View style={styles.metricsWrap}>
+                {card.results.metrics.slice(0, 3).map((m, idx) => (
+                  <View
+                    key={`${m.dataset}-${idx}`}
+                    style={[
+                      styles.metricBadge,
+                      {
+                        backgroundColor: colors.bgElevated,
+                        borderColor: colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.metricDataset,
+                        { color: colors.textMuted },
+                      ]}
+                    >
+                      {m.dataset}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.metricValue,
+                        { color: colors.semanticPass },
+                      ]}
+                    >
+                      {m.value}
+                    </Text>
+                    {m.baseline ? (
+                      <Text
+                        style={[
+                          styles.metricBaseline,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        vs {m.baseline}
+                      </Text>
+                    ) : null}
                   </View>
                 ))}
               </View>
             ) : null}
-          </View>
-        ))}
 
-        {activeLayer === "results" && card.results.metrics.length > 0 ? (
-          <View style={styles.metricsGrid}>
-            {card.results.metrics.slice(0, 3).map((m, idx) => (
-              <View key={`${m.dataset}-${idx}`} style={styles.resultMetricCard}>
-                <Text style={styles.resultMetricDataset} numberOfLines={1}>
-                  {m.dataset}
-                </Text>
-                <Text style={styles.resultMetricValue}>{m.value}</Text>
-                <Text style={styles.resultMetricName} numberOfLines={1}>
-                  {m.metric}
-                </Text>
-              </View>
-            ))}
+            {card.key_figure_url ? (
+              <Pressable
+                onPress={() => router.push(`/paper/${paper.id}`)}
+                style={[
+                  styles.figurePreview,
+                  {
+                    backgroundColor: colors.bgElevated,
+                    borderColor: colors.borderSubtle,
+                  },
+                ]}
+              >
+                <Image
+                  source={{ uri: card.key_figure_url }}
+                  style={styles.figureImg}
+                  resizeMode="cover"
+                />
+                {card.key_figure_caption ? (
+                  <Text
+                    style={[
+                      styles.figureCaption,
+                      { color: colors.textMuted },
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {card.key_figure_caption}
+                  </Text>
+                ) : null}
+              </Pressable>
+            ) : null}
           </View>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
 
-      {/* Footer Actions */}
-      <View style={styles.footer}>
+      {/* 5. Inline Audio Scrubber (Only when this card's audio is active) */}
+      {isThisAudio ? (
+        <View
+          style={[
+            styles.audioBar,
+            {
+              backgroundColor: colors.bgElevated,
+              borderColor: colors.borderSubtle,
+            },
+          ]}
+        >
+          <Pressable
+            onPress={() =>
+              void audio.togglePlay(
+                paper.id,
+                card.audio_url,
+                card.audio_duration_sec
+              )
+            }
+            style={[
+              styles.audioBarPlayBtn,
+              { backgroundColor: colors.textPrimary },
+            ]}
+          >
+            {isAudioLoading ? (
+              <ActivityIndicator size="small" color={colors.bgCanvas} />
+            ) : isPlaying ? (
+              <Pause size={13} color={colors.bgCanvas} />
+            ) : (
+              <Play size={13} color={colors.bgCanvas} />
+            )}
+          </Pressable>
+          <View style={styles.audioBarTrackWrap}>
+            <View
+              style={[
+                styles.audioBarTrack,
+                { backgroundColor: colors.borderSubtle },
+              ]}
+            >
+              <View
+                style={[
+                  styles.audioBarFill,
+                  {
+                    backgroundColor: colors.accentSignal,
+                    width: `${progressPct}%`,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+          <Text style={[styles.audioBarTime, { color: colors.textMuted }]}>
+            {formatSec(audio.positionMs)} /{" "}
+            {formatSec(audio.durationMs || card.audio_duration_sec * 1000)}
+          </Text>
+        </View>
+      ) : null}
+
+      {/* 6. Quiet, Airy Footer */}
+      <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
         <View style={styles.footerLeft}>
           <Pressable
-            onPress={() => void handleToggleAudio()}
-            style={styles.audioPill}
+            onPress={() => setExpanded((p) => !p)}
+            style={[
+              styles.footerPill,
+              {
+                backgroundColor: expanded
+                  ? colors.bgElevated
+                  : "transparent",
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+            accessibilityLabel={
+              expanded ? "Collapse PMRC breakdown" : "Expand PMRC breakdown"
+            }
+          >
+            <Text
+              style={[
+                styles.footerPillText,
+                {
+                  color: expanded ? colors.textPrimary : colors.textSecondary,
+                },
+              ]}
+            >
+              Breakdown
+            </Text>
+            {expanded ? (
+              <ChevronUp size={13} color={colors.textPrimary} />
+            ) : (
+              <ChevronDown size={13} color={colors.textSecondary} />
+            )}
+          </Pressable>
+
+          <Pressable
+            onPress={() =>
+              void audio.togglePlay(
+                paper.id,
+                card.audio_url,
+                card.audio_duration_sec
+              )
+            }
+            style={[
+              styles.footerPill,
+              {
+                backgroundColor: isThisAudio
+                  ? colors.bgElevated
+                  : "transparent",
+                borderColor: isThisAudio
+                  ? colors.accentSignal
+                  : colors.borderSubtle,
+              },
+            ]}
             accessibilityLabel="Play audio brief"
           >
-            {playingAudio ? (
-              <Pause size={13} color={COLORS.accentSignal} />
-            ) : (
-              <Play size={13} color={COLORS.accentSignal} />
-            )}
-            <Headphones size={13} color={COLORS.textSecondary} />
-            <Text style={styles.audioText}>
-              {playingAudio ? "Playing" : `${card.audio_duration_sec}s`}
+            <Headphones
+              size={13}
+              color={isThisAudio ? colors.accentSignal : colors.textSecondary}
+            />
+            <Text
+              style={[
+                styles.footerPillText,
+                {
+                  color: isThisAudio
+                    ? colors.accentSignal
+                    : colors.textSecondary,
+                },
+              ]}
+            >
+              {isPlaying ? "Playing" : `${card.audio_duration_sec}s`}
             </Text>
           </Pressable>
 
           <Pressable
             onPress={() => router.push(`/paper/${paper.id}`)}
-            style={styles.readPill}
-            accessibilityLabel={`Read full paper ${paper.title}`}
+            style={styles.readLink}
+            accessibilityLabel={`Read ${paper.title}`}
           >
-            <Text style={styles.readPillText}>Read →</Text>
+            <Text style={[styles.readLinkText, { color: colors.accentFocus }]}>
+              Read
+            </Text>
           </Pressable>
         </View>
 
         <View style={styles.actionsRow}>
           <Pressable
             onPress={() => onToggleLike(item)}
-            style={[styles.actionBtn, liked ? styles.actionBtnActiveWarn : null]}
+            hitSlop={6}
+            style={styles.iconBtn}
             accessibilityLabel="Like paper"
           >
             <Heart
-              size={16}
-              color={liked ? COLORS.semanticWarn : COLORS.textSecondary}
-              fill={liked ? COLORS.semanticWarn : "transparent"}
+              size={17}
+              color={liked ? colors.semanticWarn : colors.textMuted}
+              fill={liked ? colors.semanticWarn : "transparent"}
             />
           </Pressable>
 
           <Pressable
             onPress={() => onToggleBookmark(item)}
-            style={[
-              styles.actionBtn,
-              bookmarked ? styles.actionBtnActiveSignal : null,
-            ]}
+            hitSlop={6}
+            style={styles.iconBtn}
             accessibilityLabel="Bookmark for offline queue"
           >
             <Bookmark
-              size={16}
-              color={bookmarked ? COLORS.accentSignal : COLORS.textSecondary}
-              fill={bookmarked ? COLORS.accentSignal : "transparent"}
+              size={17}
+              color={bookmarked ? colors.accentSignal : colors.textMuted}
+              fill={bookmarked ? colors.accentSignal : "transparent"}
             />
           </Pressable>
 
           <Pressable
             onPress={() => onSaveToCollection(item)}
-            style={[
-              styles.actionBtn,
-              saved ? styles.actionBtnActivePass : null,
-            ]}
-            accessibilityLabel="Save to library"
+            hitSlop={6}
+            style={styles.iconBtn}
+            accessibilityLabel="Save to collection"
           >
             {saved ? (
-              <CheckCircle2 size={16} color={COLORS.semanticPass} />
+              <CheckCircle2 size={17} color={colors.semanticPass} />
             ) : (
-              <FolderPlus size={16} color={COLORS.textSecondary} />
+              <FolderPlus size={17} color={colors.textMuted} />
             )}
           </Pressable>
         </View>
@@ -295,151 +511,86 @@ export function MobilePaperCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: COLORS.bgSurface,
-    borderColor: COLORS.borderSubtle,
     borderWidth: 1,
     borderRadius: 16,
-    padding: 16,
-    marginBottom: 14,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 14,
+    marginBottom: 12,
   },
-  topRow: {
+  metaRow: {
     flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-    gap: 8,
-  },
-  badgeGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-    flex: 1,
-  },
-  impactBadge: {
-    backgroundColor: "rgba(245, 158, 11, 0.14)",
-    borderColor: "rgba(245, 158, 11, 0.35)",
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  impactBadgeText: {
-    color: COLORS.accentSignal,
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  offlineBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(52, 211, 153, 0.12)",
-    borderColor: "rgba(52, 211, 153, 0.35)",
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  offlineBadgeText: {
-    color: COLORS.semanticPass,
-    fontSize: 11,
-    fontWeight: "600",
+    gap: 10,
+    marginBottom: 8,
   },
   metaText: {
-    color: COLORS.textMuted,
+    flex: 1,
+    fontFamily: "PlusJakartaSans_400Regular",
     fontSize: 12,
-    fontWeight: "500",
+  },
+  metaRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  offlineDotWrap: {
+    padding: 2,
+  },
+  primaryMetric: {
+    fontFamily: "PlusJakartaSans_600SemiBold",
+    fontSize: 11.5,
+  },
+  readTime: {
+    fontFamily: "PlusJakartaSans_500Medium",
+    fontSize: 11.5,
   },
   title: {
-    color: COLORS.textPrimary,
     fontFamily: "Newsreader_600SemiBold",
-    fontSize: 18,
-    lineHeight: 24,
-    marginBottom: 4,
-  },
-  authors: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    marginBottom: 12,
-  },
-  hookBox: {
-    backgroundColor: COLORS.bgElevated,
-    borderColor: COLORS.borderSubtle,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
-  },
-  hookHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 6,
-  },
-  hookLabel: {
-    color: COLORS.accentSignal,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-  },
-  highlightChip: {
-    backgroundColor: "rgba(56, 189, 248, 0.14)",
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  highlightChipText: {
-    color: COLORS.accentFocus,
-    fontSize: 11,
-    fontWeight: "600",
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.2,
+    marginBottom: 8,
   },
   hookText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    lineHeight: 20,
+    fontFamily: "PlusJakartaSans_400Regular",
+    fontSize: 14.5,
+    lineHeight: 21.5,
+    marginBottom: 14,
+  },
+  pmrcContainer: {
+    borderTopWidth: 1,
+    paddingTop: 12,
+    marginBottom: 14,
   },
   segmentedRow: {
     flexDirection: "row",
-    backgroundColor: COLORS.bgCanvas,
-    borderRadius: 10,
+    borderRadius: 9,
     padding: 3,
     marginBottom: 12,
-    gap: 4,
+    gap: 3,
   },
   segmentPill: {
     flex: 1,
     alignItems: "center",
     paddingVertical: 6,
-    borderRadius: 8,
-  },
-  segmentPillActive: {
-    backgroundColor: COLORS.bgElevated,
-    borderColor: COLORS.borderSubtle,
-    borderWidth: 1,
+    borderRadius: 7,
   },
   segmentPillText: {
-    color: COLORS.textMuted,
+    fontFamily: "PlusJakartaSans_600SemiBold",
     fontSize: 12,
-    fontWeight: "600",
-  },
-  segmentPillTextActive: {
-    color: COLORS.textPrimary,
   },
   layerBody: {
-    gap: 8,
-    marginBottom: 14,
+    gap: 10,
   },
   bulletRow: {
     gap: 4,
   },
   bulletText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  bulletLead: {
-    color: COLORS.textPrimary,
-    fontWeight: "600",
+    fontFamily: "PlusJakartaSans_400Regular",
+    fontSize: 13.5,
+    lineHeight: 20,
   },
   chipsRow: {
     flexDirection: "row",
@@ -448,111 +599,131 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   metricChip: {
-    backgroundColor: COLORS.bgElevated,
-    borderColor: COLORS.borderSubtle,
     borderWidth: 1,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
   metricChipText: {
-    color: COLORS.accentFocus,
+    fontFamily: "PlusJakartaSans_500Medium",
     fontSize: 11,
-    fontWeight: "500",
   },
-  metricsGrid: {
+  metricsWrap: {
     flexDirection: "row",
-    gap: 8,
-    marginTop: 4,
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 2,
   },
-  resultMetricCard: {
-    flex: 1,
-    backgroundColor: COLORS.bgCanvas,
-    borderColor: COLORS.borderSubtle,
+  metricBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  metricDataset: {
+    fontFamily: "PlusJakartaSans_500Medium",
+    fontSize: 11,
+  },
+  metricValue: {
+    fontFamily: "PlusJakartaSans_700Bold",
+    fontSize: 11.5,
+  },
+  metricBaseline: {
+    fontFamily: "PlusJakartaSans_400Regular",
+    fontSize: 11,
+  },
+  figurePreview: {
     borderWidth: 1,
     borderRadius: 10,
-    padding: 8,
+    overflow: "hidden",
+    marginTop: 4,
   },
-  resultMetricDataset: {
-    color: COLORS.textMuted,
-    fontSize: 10,
-    fontWeight: "600",
+  figureImg: {
+    width: "100%",
+    height: 150,
   },
-  resultMetricValue: {
-    color: COLORS.accentSignal,
-    fontSize: 14,
-    fontWeight: "700",
-    marginVertical: 2,
+  figureCaption: {
+    fontFamily: "PlusJakartaSans_400Regular",
+    fontSize: 11.5,
+    lineHeight: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
-  resultMetricName: {
-    color: COLORS.textSecondary,
-    fontSize: 10,
+  audioBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  audioBarPlayBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  audioBarTrackWrap: {
+    flex: 1,
+  },
+  audioBarTrack: {
+    height: 4,
+    borderRadius: 2,
+    overflow: "hidden",
+  },
+  audioBarFill: {
+    height: 4,
+    borderRadius: 2,
+  },
+  audioBarTime: {
+    fontFamily: "PlusJakartaSans_500Medium",
+    fontSize: 11,
   },
   footer: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    borderTopColor: COLORS.borderSubtle,
     borderTopWidth: 1,
-    paddingTop: 12,
+    paddingTop: 11,
   },
   footerLeft: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
   },
-  readPill: {
-    backgroundColor: "rgba(229, 169, 60, 0.14)",
-    borderColor: "rgba(229, 169, 60, 0.35)",
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  readPillText: {
-    color: COLORS.accentSignal,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  audioPill: {
+  footerPill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: COLORS.bgElevated,
+    gap: 5,
+    borderWidth: 1,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 5,
     borderRadius: 999,
   },
-  audioText: {
-    color: COLORS.textSecondary,
+  footerPillText: {
+    fontFamily: "PlusJakartaSans_600SemiBold",
     fontSize: 12,
-    fontWeight: "500",
+  },
+  readLink: {
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+  },
+  readLinkText: {
+    fontFamily: "PlusJakartaSans_600SemiBold",
+    fontSize: 12.5,
   },
   actionsRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 12,
   },
-  actionBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.bgElevated,
-    borderColor: COLORS.borderSubtle,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  actionBtnActiveWarn: {
-    borderColor: "rgba(251, 113, 133, 0.5)",
-    backgroundColor: "rgba(251, 113, 133, 0.12)",
-  },
-  actionBtnActiveSignal: {
-    borderColor: "rgba(245, 158, 11, 0.5)",
-    backgroundColor: "rgba(245, 158, 11, 0.12)",
-  },
-  actionBtnActivePass: {
-    borderColor: "rgba(52, 211, 153, 0.5)",
-    backgroundColor: "rgba(52, 211, 153, 0.12)",
+  iconBtn: {
+    padding: 4,
   },
 });

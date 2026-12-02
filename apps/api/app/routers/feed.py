@@ -1,5 +1,6 @@
 import random
 import re
+import time
 from datetime import date
 from typing import Any, Literal
 from uuid import UUID
@@ -48,6 +49,11 @@ from app.services.taste_updater import get_memory_query_taste, get_memory_user_t
 router = APIRouter(prefix="/v1", tags=["feed"])
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+
+# 60s TTL cache for base DB feed rows + embeddings to avoid repeated 200-row DB scans
+_FEED_CACHE_TTL_SEC = 60.0
+_feed_cache_ts: float = 0.0
+_feed_cache_entries: list[tuple[FeedItem, str, list[float]]] = []
 
 
 def _parse_offset(cursor: str | None) -> int:
@@ -432,20 +438,41 @@ async def get_feed(
             seed=seed,
         )
 
+    global _feed_cache_ts, _feed_cache_entries
     offset = _parse_offset(cursor)
+    now = time.monotonic()
+    use_cache = bool(_feed_cache_entries) and (now - _feed_cache_ts) < _FEED_CACHE_TTL_SEC
+
+    fq_row: FeedQuery | None = None
+    user_row: User | None = None
 
     try:
-        stmt = (
-            select(Paper, PaperCard)
-            .join(PaperCard, PaperCard.paper_id == Paper.id)
-            .options(defer(PaperCard.full_document))
-            .order_by(Paper.published_at.desc(), Paper.id.desc())
-            .limit(200)
-        )
-        result = await db.execute(stmt)
-        rows = result.all()
+        if not use_cache:
+            stmt = (
+                select(Paper, PaperCard)
+                .join(PaperCard, PaperCard.paper_id == Paper.id)
+                .options(defer(PaperCard.full_document))
+                .order_by(Paper.published_at.desc(), Paper.id.desc())
+                .limit(200)
+            )
+            result = await db.execute(stmt)
+            rows = result.all()
+            if rows:
+                built_entries: list[tuple[FeedItem, str, list[float]]] = []
+                for paper, card in rows:
+                    feed_item = _row_to_feed_item(paper, card)
+                    text = f"{paper.title} {paper.abstract}"
+                    emb = (
+                        list(paper.embedding)
+                        if paper.embedding is not None
+                        else compute_fallback_embedding(text)
+                    )
+                    built_entries.append((feed_item, text, emb))
+                _feed_cache_entries = built_entries
+                _feed_cache_ts = now
+            else:
+                _feed_cache_entries = []
 
-        fq_row: FeedQuery | None = None
         if query_id is not None:
             fq_row = await db.get(FeedQuery, query_id)
         user_row = await db.get(User, DEFAULT_DEV_USER_ID)
@@ -461,7 +488,7 @@ async def get_feed(
             )
         raise
 
-    if not rows and offset == 0 and settings.db_fallback_to_mock:
+    if not _feed_cache_entries and offset == 0 and settings.db_fallback_to_mock:
         return _serve_mock_feed(
             query_id=query_id,
             cursor=cursor,
@@ -480,23 +507,18 @@ async def get_feed(
     embeddings: dict[UUID, list[float]] = {}
     doc_texts: dict[UUID, str] = {}
 
-    for paper, card in rows:
+    for feed_item, text, emb in _feed_cache_entries:
+        paper_meta = feed_item.paper
         if not _passes_filters(
-            categories=list(paper.categories),
-            published_at=paper.published_at,
-            oa_pdf_url=paper.oa_pdf_url,
+            categories=list(paper_meta.categories),
+            published_at=date.fromisoformat(paper_meta.published_at[:10]),
+            oa_pdf_url=paper_meta.oa_pdf_url,
             filters=filters,
         ):
             continue
-        feed_item = _row_to_feed_item(paper, card)
         items.append(feed_item)
-        text = f"{paper.title} {paper.abstract}"
-        doc_texts[paper.id] = text
-        embeddings[paper.id] = (
-            list(paper.embedding)
-            if paper.embedding is not None
-            else compute_fallback_embedding(text)
-        )
+        doc_texts[paper_meta.id] = text
+        embeddings[paper_meta.id] = emb
 
     query_vec = list(fq_row.query_embedding) if fq_row and fq_row.query_embedding is not None else None
     taste_vec = (

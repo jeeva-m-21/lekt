@@ -1,43 +1,44 @@
 import React from "react";
 import { Tabs } from "expo-router";
 import { Bookmark, Flame, Library } from "lucide-react-native";
-import { LEKT_COLORS } from "@lekt/shared";
-
-const COLORS = LEKT_COLORS.dark;
+import { useLektTheme } from "../../src/lib/theme";
 
 export default function TabsLayout() {
+  const { colors } = useLektTheme();
+
   return (
     <Tabs
       screenOptions={{
-        headerStyle: {
-          backgroundColor: COLORS.bgCanvas,
-        },
-        headerTintColor: COLORS.textPrimary,
-        headerShadowVisible: false,
+        headerShown: false,
         tabBarStyle: {
-          backgroundColor: COLORS.bgSurface,
-          borderTopColor: COLORS.borderSubtle,
+          backgroundColor: colors.bgSurface,
+          borderTopColor: colors.borderSubtle,
           borderTopWidth: 1,
+          height: 60,
+          paddingBottom: 8,
+          paddingTop: 6,
         },
-        tabBarActiveTintColor: COLORS.accentSignal,
-        tabBarInactiveTintColor: COLORS.textMuted,
+        tabBarLabelStyle: {
+          fontFamily: "PlusJakartaSans_600SemiBold",
+          fontSize: 11,
+        },
+        tabBarActiveTintColor: colors.accentSignal,
+        tabBarInactiveTintColor: colors.textMuted,
       }}
     >
       <Tabs.Screen
         name="feed"
         options={{
           title: "Feed",
-          headerTitle: "Lekt · Daily Feed",
-          tabBarIcon: ({ color, size }) => <Flame size={size} color={color} />,
+          tabBarIcon: ({ color, size }) => <Flame size={size - 1} color={color} />,
         }}
       />
       <Tabs.Screen
         name="queue"
         options={{
           title: "Queue",
-          headerTitle: "Offline Reading Queue",
           tabBarIcon: ({ color, size }) => (
-            <Bookmark size={size} color={color} />
+            <Bookmark size={size - 1} color={color} />
           ),
         }}
       />
@@ -45,9 +46,8 @@ export default function TabsLayout() {
         name="library"
         options={{
           title: "Library",
-          headerTitle: "Saved & Collections",
           tabBarIcon: ({ color, size }) => (
-            <Library size={size} color={color} />
+            <Library size={size - 1} color={color} />
           ),
         }}
       />

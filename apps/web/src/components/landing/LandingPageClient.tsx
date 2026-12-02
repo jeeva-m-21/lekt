@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
+import { getApiBaseUrl } from "@/lib/api";
 import {
   InteractivePaperCard,
   MobileApkPortraitFragment,
@@ -24,6 +25,11 @@ export function LandingPageClient() {
   const [showGlossary, setShowGlossary] = useState<boolean>(true);
   const [measure, setMeasure] = useState<ReadingMeasure>("editorial");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Pre-warm the Render API container while the user reads the landing page
+  useEffect(() => {
+    void fetch(`${getApiBaseUrl()}/health`, { mode: "cors" }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const prefersReduced =

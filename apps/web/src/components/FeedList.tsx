@@ -142,6 +142,7 @@ export function FeedList({ items }: FeedListProps) {
   const [remoteFeedItems, setRemoteFeedItems] = useState<FeedItem[] | null>(
     null
   );
+  const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(items.length === 0);
 
   const [activeId, setActiveId] = useState<string | null>(
     items[0]?.paper.id ?? null
@@ -370,17 +371,24 @@ export function FeedList({ items }: FeedListProps) {
   useEffect(() => {
     if (activeView !== "feed") return;
     let cancelled = false;
+    if (items.length === 0 && !remoteFeedItems) {
+      setIsLoadingFeed(true);
+    }
     void fetchFeed({
       queryId: activeCustomQuery?.id,
       mode: rankingMode,
-    }).then((remote) => {
-      if (cancelled) return;
-      setRemoteFeedItems(remote && remote.length > 0 ? remote : null);
-    });
+    })
+      .then((remote) => {
+        if (cancelled) return;
+        setRemoteFeedItems(remote && remote.length > 0 ? remote : null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingFeed(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [activeView, activeCustomQuery?.id, rankingMode]);
+  }, [activeView, activeCustomQuery?.id, rankingMode, items.length, remoteFeedItems]);
 
   const handleToggleLike = (paperId: string) => {
     const nextValue = !likedIds[paperId];
@@ -723,7 +731,24 @@ export function FeedList({ items }: FeedListProps) {
             </div>
           </div>
 
-          {visibleItems.length === 0 ? (
+          {isLoadingFeed && visibleItems.length === 0 ? (
+            <div className="space-y-4">
+              <p className="text-[12.5px] text-textMuted">
+                Loading papers from API (cold boots on Render can take up to 50s)...
+              </p>
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="space-y-3 rounded-2xl border border-borderSubtle bg-surface p-6"
+                >
+                  <div className="h-3 w-40 animate-pulse rounded bg-elevated" />
+                  <div className="h-6 w-4/5 animate-pulse rounded bg-elevated" />
+                  <div className="h-4 w-full animate-pulse rounded bg-elevated" />
+                  <div className="h-4 w-2/3 animate-pulse rounded bg-elevated" />
+                </div>
+              ))}
+            </div>
+          ) : visibleItems.length === 0 ? (
             <div className="rounded-2xl border border-borderSubtle bg-surface px-6 py-12 text-center">
               <p className="text-[14px] font-medium text-textPrimary">
                 Nothing matches

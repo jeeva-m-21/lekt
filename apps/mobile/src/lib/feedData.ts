@@ -18,7 +18,8 @@ export async function fetchMobileFeed(
 ): Promise<FeedItem[] | null> {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    // Allow up to 65s for Render free-tier cold boot (~50s) + DB query (~10s)
+    const timeout = setTimeout(() => controller.abort(), 65000);
     const params = new URLSearchParams();
     if (mobileSeenIds.length > 0) {
       params.set("seen_ids", mobileSeenIds.slice(-45).join(","));
@@ -58,7 +59,7 @@ export async function fetchMobilePaperById(
 ): Promise<FeedItem | null> {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 65000);
     const res = await fetch(
       `${apiUrl.replace(/\/$/, "")}/v1/papers/${encodeURIComponent(paperId)}`,
       {
