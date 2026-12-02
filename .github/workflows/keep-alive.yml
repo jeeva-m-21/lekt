@@ -12,5 +12,5 @@ jobs:
     steps:
       - name: Ping Render API
         run: |
-          curl -fsS --max-time 30 "https://lekt.onrender.com/v1/feed?limit=1" >/dev/null
+          curl -fsS --max-time 65 --retry 2 --retry-delay 5 "https://lekt.onrender.com/health" >/dev/null
           echo "Render API responded OK"
