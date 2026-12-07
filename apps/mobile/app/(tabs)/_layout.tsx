@@ -1,54 +1,70 @@
 import React from "react";
+import { View } from "react-native";
 import { Tabs } from "expo-router";
-import { Bookmark, Flame, Library } from "lucide-react-native";
-import { useLektTheme } from "../../src/lib/theme";
+import { BottomTabBar } from "@react-navigation/bottom-tabs";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Bookmark, Library, Newspaper } from "lucide-react-native";
+import { MiniPlayer } from "../../src/components/MiniPlayer";
+import { useLibrary } from "../../src/lib/libraryStore";
+import { FONTS, useLektTheme } from "../../src/lib/theme";
 
 export default function TabsLayout() {
   const { colors } = useLektTheme();
+  const insets = useSafeAreaInsets();
+  const library = useLibrary();
+  const queued = Object.values(library.bookmarkedIds).filter(Boolean).length;
 
   return (
     <Tabs
+      tabBar={(props) => (
+        <View style={{ backgroundColor: colors.bgCanvas }}>
+          <MiniPlayer />
+          <BottomTabBar {...props} />
+        </View>
+      )}
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: colors.bgSurface,
+          backgroundColor: colors.bgCanvas,
           borderTopColor: colors.borderSubtle,
           borderTopWidth: 1,
-          height: 60,
-          paddingBottom: 8,
+          // grow with the gesture-nav / home-indicator inset instead of clipping labels
+          height: 56 + insets.bottom,
+          paddingBottom: Math.max(insets.bottom, 8),
           paddingTop: 6,
+          elevation: 0,
         },
-        tabBarLabelStyle: {
-          fontFamily: "PlusJakartaSans_600SemiBold",
-          fontSize: 11,
-        },
-        tabBarActiveTintColor: colors.accentSignal,
+        tabBarLabelStyle: { fontFamily: FONTS.bodySemi, fontSize: 11 },
+        tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textMuted,
       }}
     >
       <Tabs.Screen
         name="feed"
         options={{
-          title: "Feed",
-          tabBarIcon: ({ color, size }) => <Flame size={size - 1} color={color} />,
+          title: "Today",
+          tabBarIcon: ({ color, size }) => <Newspaper size={size - 2} color={color} />,
         }}
       />
       <Tabs.Screen
         name="queue"
         options={{
           title: "Queue",
-          tabBarIcon: ({ color, size }) => (
-            <Bookmark size={size - 1} color={color} />
-          ),
+          tabBarBadge: queued > 0 ? queued : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: colors.accentSignal,
+            color: colors.bgCanvas,
+            fontFamily: FONTS.bodyBold,
+            fontSize: 10,
+          },
+          tabBarIcon: ({ color, size }) => <Bookmark size={size - 2} color={color} />,
         }}
       />
       <Tabs.Screen
         name="library"
         options={{
           title: "Library",
-          tabBarIcon: ({ color, size }) => (
-            <Library size={size - 1} color={color} />
-          ),
+          tabBarIcon: ({ color, size }) => <Library size={size - 2} color={color} />,
         }}
       />
     </Tabs>

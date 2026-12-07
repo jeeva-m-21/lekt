@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -11,416 +11,300 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
-import { Moon, RefreshCw, Search, SlidersHorizontal, Sun, X } from "lucide-react-native";
-import type { FeedItem, InteractionType } from "@lekt/shared";
+import { CloudOff, Moon, RefreshCw, Search, Sun, X } from "lucide-react-native";
+import type { FeedItem } from "@lekt/shared";
+import { IconButton } from "../../src/components/IconButton";
 import { LektLogo } from "../../src/components/LektLogo";
-import { MobilePaperCard } from "../../src/components/MobilePaperCard";
+import { PaperCard } from "../../src/components/PaperCard";
 import { SaveSheet } from "../../src/components/SaveSheet";
+import { FeedSkeleton } from "../../src/components/Skeleton";
 import {
-  DEFAULT_API_URL,
-  fetchMobileFeed,
-  getInitialMockFeed,
+  fetchFeedPage,
+  feedKey,
+  loadCachedFeed,
+  saveCachedFeed,
+  type RankingMode,
 } from "../../src/lib/feedData";
+import { kvGet, kvSet } from "../../src/lib/kv";
 import { useLibrary } from "../../src/lib/libraryStore";
-import {
-  cacheBookmarkedCard,
-  enqueueInteraction,
-  flushOutbox,
-  generateEventId,
-  getBookmarkedCards,
-  getOutboxCount,
-  removeBookmarkedCard,
-} from "../../src/lib/offlineStore";
-import { useLektTheme } from "../../src/lib/theme";
+import { FONTS, useLektTheme } from "../../src/lib/theme";
+import { TOPICS } from "../../src/lib/topics";
 
-const TOPICS: ReadonlyArray<{
-  id: string;
-  label: string;
-  categories: readonly string[];
-}> = [
-  { id: "All", label: "All", categories: [] },
-  { id: "cs.LG", label: "Machine Learning", categories: ["cs.LG"] },
-  { id: "cs.CL", label: "Language & LLMs", categories: ["cs.CL"] },
-  { id: "cs.AR", label: "Systems", categories: ["cs.AR"] },
-  { id: "cs.AI", label: "AI", categories: ["cs.AI"] },
+const MODES: ReadonlyArray<{ id: RankingMode; label: string }> = [
+  { id: "balanced", label: "Top" },
+  { id: "trending", label: "Latest" },
+  { id: "deep", label: "Influential" },
 ];
 
-type RankingMode = "balanced" | "trending" | "deep";
-const RANKING_ORDER: RankingMode[] = ["balanced", "trending", "deep"];
-const RANKING_LABELS: Record<RankingMode, string> = {
-  balanced: "Balanced",
-  trending: "Trending",
-  deep: "Deep",
-};
+type Status = "loading" | "live" | "offline";
+
+function todayLabel(): string {
+  return new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
 
 export default function FeedScreen() {
-  const { mode, colors, toggleTheme } = useLektTheme();
+  const { mode: themeMode, colors, toggleTheme } = useLektTheme();
   const library = useLibrary();
 
-  const [items, setItems] = useState<FeedItem[]>(() => getInitialMockFeed());
-  const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>({});
-  const [outboxCount, setOutboxCount] = useState(0);
-  const [refreshing, setRefreshing] = useState(false);
-  const [syncState, setSyncState] = useState<"syncing" | "live" | "offline">("syncing");
-  const [selectedTopic, setSelectedTopic] = useState<string>("All");
-  const [rankingMode, setRankingMode] = useState<RankingMode>("balanced");
+  const [rankMode, setRankMode] = useState<RankingMode>("balanced");
+  const [topicId, setTopicId] = useState("all");
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [saveTarget, setSaveTarget] = useState<FeedItem | null>(null);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
 
-  const syncLocalState = useCallback(
-    async (feedItems: FeedItem[]) => {
-      library.seedFromFeed(feedItems);
-      const cached = await getBookmarkedCards();
-      const nextBookmarked: Record<string, boolean> = {};
-      for (const c of cached) {
-        nextBookmarked[c.paper.id] = true;
+  const [items, setItems] = useState<FeedItem[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>("loading");
+  const [showingCache, setShowingCache] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saveTarget, setSaveTarget] = useState<FeedItem | null>(null);
+  const requestId = useRef(0);
+
+  // Restore last topic / ranking so the cached first screen matches what the user left
+  useEffect(() => {
+    void kvGet<{ mode?: RankingMode; topic?: string }>("feed.prefs", {}).then((p) => {
+      if (p.mode) setRankMode(p.mode);
+      if (p.topic && TOPICS.some((t) => t.id === p.topic)) setTopicId(p.topic);
+      setPrefsLoaded(true);
+    });
+  }, []);
+  useEffect(() => {
+    if (prefsLoaded) void kvSet("feed.prefs", { mode: rankMode, topic: topicId });
+  }, [rankMode, topicId, prefsLoaded]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query.trim()), 350);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const topic = TOPICS.find((t) => t.id === topicId) ?? TOPICS[0];
+  const params = useMemo(
+    () => ({ mode: rankMode, categories: topic.categories, q: debouncedQuery }),
+    [rankMode, topic, debouncedQuery]
+  );
+  const key = feedKey(params);
+
+  const load = useCallback(
+    async (opts: { reshuffle?: boolean } = {}) => {
+      const id = ++requestId.current;
+      setStatus("loading");
+      setSlow(false);
+      const slowTimer = setTimeout(() => {
+        if (id === requestId.current) setSlow(true);
+      }, 4000);
+
+      if (!opts.reshuffle) {
+        const cached = params.q ? null : await loadCachedFeed(key);
+        if (id !== requestId.current) return clearTimeout(slowTimer);
+        setItems(cached?.items ?? []);
+        setNextCursor(cached?.nextCursor ?? null);
+        setShowingCache(Boolean(cached?.items.length));
       }
-      for (const item of feedItems) {
-        if (item.user_state.bookmarked) {
-          nextBookmarked[item.paper.id] = true;
-          await cacheBookmarkedCard(item);
-        }
+
+      const page = await fetchFeedPage({ ...params, reshuffle: opts.reshuffle });
+      clearTimeout(slowTimer);
+      if (id !== requestId.current) return;
+      if (page) {
+        setItems(page.items);
+        setNextCursor(page.nextCursor);
+        setShowingCache(false);
+        setStatus("live");
+        library.seedFromFeed(page.items);
+        if (!params.q) void saveCachedFeed(key, page);
+      } else {
+        setStatus("offline");
       }
-      setBookmarkedIds((prev) => ({ ...nextBookmarked, ...prev }));
-      setOutboxCount(await getOutboxCount());
     },
-    [library.seedFromFeed]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key, params, library.seedFromFeed]
   );
 
   useEffect(() => {
-    let active = true;
-    void syncLocalState(items);
+    if (prefsLoaded) void load();
+  }, [load, prefsLoaded]);
 
-    void fetchMobileFeed(DEFAULT_API_URL).then(async (remote) => {
-      if (!active) return;
-      if (remote && remote.length > 0) {
-        setItems(remote);
-        setSyncState("live");
-        await syncLocalState(remote);
-      } else {
-        setSyncState("offline");
-      }
-    });
-
-    void flushOutbox(DEFAULT_API_URL).then((res) => {
-      if (active) setOutboxCount(res.remaining);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [syncLocalState]);
-
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const topicObj = TOPICS.find((t) => t.id === selectedTopic);
-
-    const filtered = items.filter((item) => {
-      if (topicObj && topicObj.categories.length > 0) {
-        const match = item.paper.categories.some((c) =>
-          topicObj.categories.includes(c)
-        );
-        if (!match) return false;
-      }
-      if (!q) return true;
-      const haystack = `${item.paper.title} ${item.paper.arxiv_id ?? ""} ${item.card.hook.text}`.toLowerCase();
-      return haystack.includes(q);
-    });
-
-    const sorted = [...filtered];
-    if (rankingMode === "trending") {
-      sorted.sort(
-        (a, b) =>
-          new Date(b.paper.published_at).getTime() -
-          new Date(a.paper.published_at).getTime()
-      );
-    } else if (rankingMode === "deep") {
-      sorted.sort((a, b) => {
-        const scoreB =
-          b.paper.influential_citation_count * 2 + b.paper.citation_count;
-        const scoreA =
-          a.paper.influential_citation_count * 2 + a.paper.citation_count;
-        if (scoreB !== scoreA) return scoreB - scoreA;
-        return b.paper.read_time_minutes - a.paper.read_time_minutes;
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore || status !== "live") return;
+    const id = requestId.current;
+    setLoadingMore(true);
+    const page = await fetchFeedPage({ ...params, cursor: nextCursor }, { timeoutMs: 30000 });
+    if (id === requestId.current && page) {
+      setItems((prev) => {
+        const seen = new Set(prev.map((i) => i.paper.id));
+        return [...prev, ...page.items.filter((i) => !seen.has(i.paper.id))];
       });
-    } else {
-      sorted.sort((a, b) => b.ranking_meta.score - a.ranking_meta.score);
+      setNextCursor(page.nextCursor);
+      library.seedFromFeed(page.items);
     }
-    return sorted;
-  }, [items, selectedTopic, searchQuery, rankingMode]);
+    setLoadingMore(false);
+  }, [nextCursor, loadingMore, status, params, library.seedFromFeed]);
 
-  const queueAndFlush = useCallback(
-    async (paperId: string, interactionType: InteractionType) => {
-      await enqueueInteraction({
-        id: generateEventId(),
-        paper_id: paperId,
-        feed_query_id: null,
-        interaction_type: interactionType,
-        dwell_ms: null,
-        client_ts: new Date().toISOString(),
-      });
-      setOutboxCount(await getOutboxCount());
-      const result = await flushOutbox(DEFAULT_API_URL);
-      setOutboxCount(result.remaining);
-    },
-    []
-  );
-
-  const handleToggleLike = useCallback(
-    (item: FeedItem) => {
-      const next = !library.likedIds[item.paper.id];
-      library.setLiked(item.paper.id, next);
-      void queueAndFlush(item.paper.id, next ? "like" : "unlike");
-    },
-    [library, queueAndFlush]
-  );
-
-  const handleToggleBookmark = useCallback(
-    (item: FeedItem) => {
-      const next = !bookmarkedIds[item.paper.id];
-      setBookmarkedIds((prev) => ({ ...prev, [item.paper.id]: next }));
-      if (next) {
-        void cacheBookmarkedCard(item);
-      } else {
-        void removeBookmarkedCard(item.paper.id);
-      }
-      void queueAndFlush(item.paper.id, next ? "bookmark" : "unbookmark");
-    },
-    [bookmarkedIds, queueAndFlush]
-  );
-
-  const handleRefresh = useCallback(async () => {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    setSyncState("syncing");
-    const flushRes = await flushOutbox(DEFAULT_API_URL);
-    setOutboxCount(flushRes.remaining);
-    const remote = await fetchMobileFeed(DEFAULT_API_URL);
-    if (remote && remote.length > 0) {
-      setItems(remote);
-      setSyncState("live");
-      await syncLocalState(remote);
-    } else {
-      setSyncState("offline");
-    }
+    void library.flush();
+    await load({ reshuffle: true });
     setRefreshing(false);
-  }, [syncLocalState]);
+  }, [load, library]);
 
-  const cycleRanking = () => {
-    const idx = RANKING_ORDER.indexOf(rankingMode);
-    setRankingMode(RANKING_ORDER[(idx + 1) % RANKING_ORDER.length]);
-  };
+  const statusText =
+    status === "loading"
+      ? showingCache
+        ? "Updating…"
+        : "Loading…"
+      : status === "live"
+        ? "Up to date"
+        : showingCache
+          ? "Offline · saved copy"
+          : "Offline";
+
+  const renderItem = useCallback(
+    ({ item }: { item: FeedItem }) => (
+      <PaperCard
+        item={item}
+        liked={Boolean(library.likedIds[item.paper.id])}
+        bookmarked={Boolean(library.bookmarkedIds[item.paper.id])}
+        saved={library.isPaperSaved(item.paper.id)}
+        onToggleLike={library.toggleLike}
+        onToggleBookmark={library.toggleBookmark}
+        onSaveToCollection={setSaveTarget}
+      />
+    ),
+    [library]
+  );
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.bgCanvas }]}
-      edges={["top"]}
-    >
-      {/* Editorial Header */}
-      <View
-        style={[
-          styles.headerBar,
-          { borderBottomColor: colors.borderSubtle },
-        ]}
-      >
-        <View style={styles.brandRow}>
-          <LektLogo size={24} />
-          <Text style={[styles.brandTitle, { color: colors.textPrimary }]}>
-            Lekt
-          </Text>
-          <Pressable
-            onPress={() => void handleRefresh()}
-            style={[
-              styles.statusPill,
-              {
-                backgroundColor: colors.bgSurface,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-          >
-            {syncState === "syncing" ? (
-              <ActivityIndicator size="small" color={colors.accentSignal} />
-            ) : (
-              <View
-                style={[
-                  styles.statusDot,
-                  {
-                    backgroundColor:
-                      syncState === "live"
-                        ? colors.semanticPass
-                        : colors.accentSignal,
-                  },
-                ]}
-              />
-            )}
-            <Text style={[styles.statusText, { color: colors.textMuted }]}>
-              {syncState === "syncing"
-                ? "Sync"
-                : syncState === "live"
-                  ? `${filteredItems.length}`
-                  : "Offline"}
-            </Text>
-          </Pressable>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bgCanvas }]} edges={["top"]}>
+      {/* Masthead */}
+      <View style={styles.masthead}>
+        <View style={styles.brand}>
+          <LektLogo size={26} />
+          <View>
+            <Text style={[styles.brandTitle, { color: colors.textPrimary }]}>Lekt</Text>
+          </View>
         </View>
-
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={cycleRanking}
-            style={[
-              styles.headerBtn,
-              {
-                backgroundColor: colors.bgSurface,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-            accessibilityLabel="Switch ranking mode"
+        <View style={styles.actions}>
+          <IconButton
+            label={searchOpen ? "Close search" : "Search papers"}
+            active={searchOpen}
+            onPress={() => {
+              if (searchOpen) setQuery("");
+              setSearchOpen((v) => !v);
+            }}
           >
-            <SlidersHorizontal size={14} color={colors.textSecondary} />
-            <Text style={[styles.rankText, { color: colors.textSecondary }]}>
-              {RANKING_LABELS[rankingMode]}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSearchOpen((p) => !p)}
-            style={[
-              styles.iconHeaderBtn,
-              {
-                backgroundColor: searchOpen
-                  ? colors.bgElevated
-                  : colors.bgSurface,
-                borderColor: searchOpen
-                  ? colors.accentSignal
-                  : colors.borderSubtle,
-              },
-            ]}
-            accessibilityLabel="Toggle search"
-          >
-            <Search size={15} color={colors.textSecondary} />
-          </Pressable>
-
-          <Pressable
-            onPress={toggleTheme}
-            style={[
-              styles.iconHeaderBtn,
-              {
-                backgroundColor: colors.bgSurface,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-            accessibilityLabel="Toggle theme"
-          >
-            {mode === "dark" ? (
-              <Sun size={15} color={colors.textSecondary} />
+            {searchOpen ? (
+              <X size={18} color={colors.textPrimary} />
             ) : (
-              <Moon size={15} color={colors.textSecondary} />
+              <Search size={18} color={colors.textPrimary} />
             )}
-          </Pressable>
+          </IconButton>
+          <IconButton label="Toggle theme" onPress={toggleTheme}>
+            {themeMode === "dark" ? (
+              <Sun size={18} color={colors.textPrimary} />
+            ) : (
+              <Moon size={18} color={colors.textPrimary} />
+            )}
+          </IconButton>
         </View>
       </View>
 
-      {/* Outbox Banner */}
-      {outboxCount > 0 ? (
-        <Pressable
-          onPress={() => {
-            void flushOutbox(DEFAULT_API_URL).then((r) =>
-              setOutboxCount(r.remaining)
-            );
-          }}
-          style={[
-            styles.outboxBanner,
-            {
-              backgroundColor: colors.bgElevated,
-              borderBottomColor: colors.borderSubtle,
-            },
-          ]}
-        >
-          <RefreshCw size={12} color={colors.accentSignal} />
-          <Text style={[styles.outboxText, { color: colors.accentSignal }]}>
-            {outboxCount} offline action{outboxCount === 1 ? "" : "s"} queued · Tap to sync
-          </Text>
-        </Pressable>
-      ) : null}
-
-      {/* Expandable Search Bar */}
-      {searchOpen || searchQuery.length > 0 ? (
-        <View
-          style={[
-            styles.searchSection,
-            { borderBottomColor: colors.borderSubtle },
-          ]}
-        >
+      {searchOpen ? (
+        <View style={styles.searchRow}>
           <View
-            style={[
-              styles.searchWrap,
-              {
-                backgroundColor: colors.bgSurface,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
+            style={[styles.searchBox, { backgroundColor: colors.bgSurface, borderColor: colors.borderStrong }]}
           >
             <Search size={15} color={colors.textMuted} />
             <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search papers, methods, or arXiv ID..."
+              value={query}
+              onChangeText={setQuery}
+              autoFocus
+              placeholder="Search titles, abstracts, methods…"
               placeholderTextColor={colors.textMuted}
               style={[styles.searchInput, { color: colors.textPrimary }]}
               returnKeyType="search"
-              autoFocus={searchOpen && searchQuery.length === 0}
+              onSubmitEditing={() => setDebouncedQuery(query.trim())}
             />
-            {searchQuery.length > 0 ? (
-              <Pressable
-                onPress={() => setSearchQuery("")}
-                hitSlop={8}
-                accessibilityLabel="Clear search"
-              >
-                <X size={15} color={colors.textMuted} />
-              </Pressable>
+            {status === "loading" && debouncedQuery ? (
+              <ActivityIndicator size="small" color={colors.textMuted} />
             ) : null}
           </View>
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.dateline}>
+          <Text style={[styles.date, { color: colors.textSecondary }]}>{todayLabel()}</Text>
+          <Pressable onPress={() => void onRefresh()} style={styles.statusPill} hitSlop={8}>
+            <View
+              style={[
+                styles.dot,
+                {
+                  backgroundColor:
+                    status === "live"
+                      ? colors.semanticPass
+                      : status === "loading"
+                        ? colors.accentSignal
+                        : colors.textMuted,
+                },
+              ]}
+            />
+            <Text style={[styles.statusText, { color: colors.textMuted }]}>{statusText}</Text>
+          </Pressable>
+        </View>
+      )}
 
-      {/* Topic Pills */}
-      <View
-        style={[
-          styles.topicsBar,
-          { borderBottomColor: colors.borderSubtle },
-        ]}
-      >
+      {/* Ranking mode + topics */}
+      <View style={[styles.filters, { borderBottomColor: colors.borderSubtle }]}>
+        <View style={[styles.segment, { backgroundColor: colors.bgElevated }]}>
+          {MODES.map((m) => {
+            const active = m.id === rankMode;
+            return (
+              <Pressable
+                key={m.id}
+                onPress={() => setRankMode(m.id)}
+                style={[styles.segmentBtn, active && { backgroundColor: colors.bgSurface }]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Text
+                  style={[
+                    styles.segmentText,
+                    { color: active ? colors.textPrimary : colors.textMuted },
+                  ]}
+                >
+                  {m.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
+          contentContainerStyle={styles.chips}
         >
-          {TOPICS.map((topic) => {
-            const active = selectedTopic === topic.id;
+          {TOPICS.map((t) => {
+            const active = t.id === topicId;
             return (
               <Pressable
-                key={topic.id}
-                onPress={() => setSelectedTopic(topic.id)}
+                key={t.id}
+                onPress={() => setTopicId(t.id)}
                 style={[
-                  styles.catChip,
+                  styles.chip,
                   {
-                    backgroundColor: active
-                      ? colors.textPrimary
-                      : colors.bgSurface,
-                    borderColor: active
-                      ? colors.textPrimary
-                      : colors.borderSubtle,
+                    backgroundColor: active ? colors.textPrimary : "transparent",
+                    borderColor: active ? colors.textPrimary : colors.borderStrong,
                   },
                 ]}
               >
                 <Text
-                  style={[
-                    styles.catChipText,
-                    {
-                      color: active ? colors.bgCanvas : colors.textSecondary,
-                    },
-                  ]}
+                  style={[styles.chipText, { color: active ? colors.bgCanvas : colors.textSecondary }]}
                 >
-                  {topic.label}
+                  {t.label}
                 </Text>
               </Pressable>
             );
@@ -428,79 +312,93 @@ export default function FeedScreen() {
         </ScrollView>
       </View>
 
-      {/* Feed List */}
-      {filteredItems.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-            No matching papers
+      {library.outboxCount > 0 ? (
+        <Pressable
+          onPress={() => void library.flush()}
+          style={[styles.banner, { backgroundColor: colors.bgElevated }]}
+        >
+          <RefreshCw size={12} color={colors.accentSignal} />
+          <Text style={[styles.bannerText, { color: colors.accentSignal }]}>
+            {library.outboxCount} change{library.outboxCount === 1 ? "" : "s"} waiting to sync · tap to retry
           </Text>
-          <Text style={[styles.emptyBody, { color: colors.textSecondary }]}>
-            Try another topic or clear your search filter.
-          </Text>
-          <Pressable
-            onPress={() => {
-              setSelectedTopic("All");
-              setSearchQuery("");
-            }}
-            style={[styles.resetBtn, { backgroundColor: colors.accentSignal }]}
-          >
-            <Text style={[styles.resetBtnText, { color: colors.bgCanvas }]}>
-              Reset filters
+        </Pressable>
+      ) : null}
+
+      {items.length === 0 ? (
+        status === "loading" ? (
+          <ScrollView contentContainerStyle={styles.listContent}>
+            {slow ? (
+              <Text style={[styles.slowNote, { color: colors.textMuted }]}>
+                Waking up the server — the first load after a quiet spell can take up to a minute.
+              </Text>
+            ) : null}
+            <FeedSkeleton />
+          </ScrollView>
+        ) : (
+          <View style={styles.empty}>
+            {status === "offline" ? <CloudOff size={28} color={colors.textMuted} /> : null}
+            <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+              {status === "offline"
+                ? "Can't reach Lekt"
+                : debouncedQuery
+                  ? `Nothing matches “${debouncedQuery}”`
+                  : "No papers here yet"}
             </Text>
-          </Pressable>
-        </View>
+            <Text style={[styles.emptyBody, { color: colors.textSecondary }]}>
+              {status === "offline"
+                ? "Check your connection. Papers in your Queue are still readable offline."
+                : debouncedQuery
+                  ? "Try a broader term, or switch the topic to For you."
+                  : "New papers arrive every morning. Try another topic meanwhile."}
+            </Text>
+            <Pressable
+              onPress={() => void load()}
+              style={[styles.retry, { backgroundColor: colors.textPrimary }]}
+            >
+              <Text style={[styles.retryText, { color: colors.bgCanvas }]}>Try again</Text>
+            </Pressable>
+          </View>
+        )
       ) : (
         <FlashList
-          data={filteredItems}
-          keyExtractor={(item) => item.paper.id}
-          estimatedItemSize={220}
+          data={items}
+          keyExtractor={(i) => i.paper.id}
+          estimatedItemSize={240}
+          renderItem={renderItem}
+          extraData={[library.likedIds, library.bookmarkedIds, library.paperCollections, themeMode]}
+          contentContainerStyle={styles.listContent}
+          onEndReached={() => void loadMore()}
+          onEndReachedThreshold={0.6}
+          keyboardDismissMode="on-drag"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => void handleRefresh()}
+              onRefresh={() => void onRefresh()}
               tintColor={colors.accentSignal}
               colors={[colors.accentSignal]}
               progressBackgroundColor={colors.bgSurface}
             />
           }
-          contentContainerStyle={styles.listContent}
-          extraData={{
-            likedIds: library.likedIds,
-            bookmarkedIds,
-            paperCollections: library.paperCollections,
-            mode,
-          }}
-          renderItem={({ item }) => (
-            <MobilePaperCard
-              item={item}
-              liked={Boolean(library.likedIds[item.paper.id])}
-              bookmarked={Boolean(bookmarkedIds[item.paper.id])}
-              saved={library.isPaperSaved(item.paper.id)}
-              offlineReady={Boolean(bookmarkedIds[item.paper.id])}
-              onToggleLike={handleToggleLike}
-              onToggleBookmark={handleToggleBookmark}
-              onSaveToCollection={(target) => setSaveTarget(target)}
-            />
-          )}
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator style={styles.footer} color={colors.textMuted} />
+            ) : !nextCursor && status === "live" && items.length > 4 ? (
+              <Text style={[styles.endNote, { color: colors.textMuted }]}>
+                You're all caught up · pull down for a fresh mix
+              </Text>
+            ) : null
+          }
         />
       )}
 
-      {/* Save to Collection Bottom Sheet */}
       <SaveSheet
         visible={saveTarget !== null}
         paperTitle={saveTarget?.paper.title ?? ""}
         collections={library.collections}
-        initialCollectionIds={
-          saveTarget ? (library.paperCollections[saveTarget.paper.id] ?? []) : []
-        }
+        initialCollectionIds={saveTarget ? (library.paperCollections[saveTarget.paper.id] ?? []) : []}
         onAddCollection={library.addCollection}
-        onSave={(collectionIds) => {
-          if (!saveTarget) return;
-          library.setPaperCollectionsForId(saveTarget, collectionIds);
-          void queueAndFlush(
-            saveTarget.paper.id,
-            collectionIds.length > 0 ? "save" : "unsave"
-          );
+        onSave={(ids) => {
+          if (saveTarget) library.setPaperCollectionsForId(saveTarget, ids);
         }}
         onClose={() => setSaveTarget(null)}
       />
@@ -509,153 +407,80 @@ export default function FeedScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  headerBar: {
+  container: { flex: 1 },
+  masthead: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
+    paddingTop: 6,
   },
-  brandRow: {
+  brand: { flexDirection: "row", alignItems: "center", gap: 9 },
+  brandTitle: { fontFamily: FONTS.displayBold, fontSize: 26, letterSpacing: -0.5 },
+  actions: { flexDirection: "row", alignItems: "center", gap: 2 },
+  dateline: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    justifyContent: "space-between",
+    paddingHorizontal: 18,
+    paddingTop: 2,
+    paddingBottom: 10,
   },
-  brandTitle: {
-    fontFamily: "Newsreader_600SemiBold",
-    fontSize: 21,
-    letterSpacing: -0.3,
-  },
-  statusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginLeft: 2,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusText: {
-    fontFamily: "PlusJakartaSans_600SemiBold",
-    fontSize: 11,
-  },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  headerBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    borderWidth: 1,
-    borderRadius: 9,
-    paddingHorizontal: 9,
-    height: 33,
-  },
-  rankText: {
-    fontFamily: "PlusJakartaSans_600SemiBold",
-    fontSize: 12,
-  },
-  iconHeaderBtn: {
-    width: 33,
-    height: 33,
-    borderWidth: 1,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  searchSection: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-  },
-  searchWrap: {
+  date: { fontFamily: FONTS.display, fontSize: 15, fontStyle: "italic" },
+  statusPill: { flexDirection: "row", alignItems: "center", gap: 6 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  statusText: { fontFamily: FONTS.bodyMedium, fontSize: 11.5 },
+  searchRow: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 10 },
+  searchBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
-    height: 38,
+    height: 42,
   },
-  searchInput: {
-    flex: 1,
-    fontFamily: "PlusJakartaSans_400Regular",
-    fontSize: 14,
-    paddingVertical: 0,
+  searchInput: { flex: 1, fontFamily: FONTS.body, fontSize: 14.5, paddingVertical: 0 },
+  filters: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 10, gap: 10 },
+  segment: {
+    flexDirection: "row",
+    borderRadius: 11,
+    padding: 3,
+    marginHorizontal: 14,
   },
-  topicsBar: {
-    borderBottomWidth: 1,
-    paddingVertical: 8,
-  },
-  chipsScroll: {
-    paddingHorizontal: 14,
-    gap: 7,
-    alignItems: "center",
-  },
-  catChip: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  catChipText: {
-    fontFamily: "PlusJakartaSans_600SemiBold",
-    fontSize: 12,
-  },
-  listContent: {
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 24,
-  },
-  outboxBanner: {
+  segmentBtn: { flex: 1, alignItems: "center", paddingVertical: 6, borderRadius: 8 },
+  segmentText: { fontFamily: FONTS.bodySemi, fontSize: 12.5 },
+  chips: { paddingHorizontal: 14, gap: 7 },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 6 },
+  chipText: { fontFamily: FONTS.bodySemi, fontSize: 12.5 },
+  banner: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
-    borderBottomWidth: 1,
     paddingVertical: 7,
-    paddingHorizontal: 12,
   },
-  outboxText: {
-    fontFamily: "PlusJakartaSans_600SemiBold",
-    fontSize: 12,
-  },
-  emptyState: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 32,
-  },
-  emptyTitle: {
-    fontFamily: "Newsreader_600SemiBold",
-    fontSize: 20,
-  },
-  emptyBody: {
-    fontFamily: "PlusJakartaSans_400Regular",
-    fontSize: 14,
-    marginTop: 6,
+  bannerText: { fontFamily: FONTS.bodySemi, fontSize: 12 },
+  listContent: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 24 },
+  slowNote: {
+    fontFamily: FONTS.body,
+    fontSize: 12.5,
+    lineHeight: 18,
     textAlign: "center",
+    paddingHorizontal: 24,
+    marginBottom: 12,
   },
-  resetBtn: {
-    marginTop: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 9,
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 8 },
+  emptyTitle: { fontFamily: FONTS.displayBold, fontSize: 21, textAlign: "center" },
+  emptyBody: {
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: "center",
+    maxWidth: 300,
   },
-  resetBtnText: {
-    fontFamily: "PlusJakartaSans_600SemiBold",
-    fontSize: 13.5,
-  },
+  retry: { marginTop: 10, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 11 },
+  retryText: { fontFamily: FONTS.bodySemi, fontSize: 13.5 },
+  footer: { paddingVertical: 20 },
+  endNote: { fontFamily: FONTS.body, fontSize: 12, textAlign: "center", paddingVertical: 20 },
 });

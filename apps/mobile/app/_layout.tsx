@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { Stack } from "expo-router";
+import { SplashScreen, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useFonts } from "expo-font";
@@ -18,6 +18,9 @@ import { LektThemeProvider, useLektTheme } from "../src/lib/theme";
 import { AudioPlayerProvider } from "../src/lib/audioPlayer";
 import { LibraryProvider } from "../src/lib/libraryStore";
 
+// Keep the native splash up until fonts are ready: no first frame in the system font.
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+
 function RootNavigator() {
   const { mode, colors } = useLektTheme();
 
@@ -35,14 +38,17 @@ function RootNavigator() {
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="paper/[id]" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="paper/[id]"
+          options={{ headerShown: false, animation: "slide_from_right" }}
+        />
       </Stack>
     </>
   );
 }
 
 export default function RootLayout() {
-  useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Newsreader_500Medium,
     Newsreader_600SemiBold,
     PlusJakartaSans_400Regular,
@@ -54,6 +60,13 @@ export default function RootLayout() {
   useEffect(() => {
     void initOfflineStore();
   }, []);
+
+  const ready = fontsLoaded || Boolean(fontError);
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+
+  if (!ready) return null;
 
   return (
     <SafeAreaProvider>

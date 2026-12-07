@@ -2,30 +2,40 @@
   "expo": {
     "name": "Lekt",
     "slug": "lekt-mobile",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "scheme": "lekt",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#121110",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FAF8F4",
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#121110"
+      "backgroundColor": "#FAF8F4"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.lekt.mobile",
-      "userInterfaceStyle": "dark"
+      "userInterfaceStyle": "automatic"
     },
     "android": {
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#121110"
       },
       "package": "app.lekt.mobile",
-      "userInterfaceStyle": "dark"
+      "userInterfaceStyle": "automatic",
+      "splash": {
+        "image": "./assets/splash-icon.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#FAF8F4",
+        "dark": {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#121110"
+        }
+      }
     },
     "plugins": [
       "expo-router",

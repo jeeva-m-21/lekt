@@ -12,16 +12,23 @@ import { getCachedAudioUri } from "./offlineStore";
 
 interface AudioPlayerContextValue {
   activePaperId: string | null;
+  activeTitle: string | null;
   isPlaying: boolean;
   isLoading: boolean;
   positionMs: number;
   durationMs: number;
-  togglePlay: (paperId: string, audioUrl?: string | null, fallbackDurationSec?: number) => Promise<void>;
+  togglePlay: (
+    paperId: string,
+    audioUrl?: string | null,
+    fallbackDurationSec?: number,
+    title?: string
+  ) => Promise<void>;
   stop: () => Promise<void>;
 }
 
 const AudioPlayerContext = createContext<AudioPlayerContextValue>({
   activePaperId: null,
+  activeTitle: null,
   isPlaying: false,
   isLoading: false,
   positionMs: 0,
@@ -32,6 +39,7 @@ const AudioPlayerContext = createContext<AudioPlayerContextValue>({
 
 export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
   const [activePaperId, setActivePaperId] = useState<string | null>(null);
+  const [activeTitle, setActiveTitle] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [positionMs, setPositionMs] = useState(0);
@@ -62,6 +70,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     await unloadCurrent();
     activeIdRef.current = null;
     setActivePaperId(null);
+    setActiveTitle(null);
     setDurationMs(0);
   }, [unloadCurrent]);
 
@@ -69,7 +78,8 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     async (
       paperId: string,
       audioUrl?: string | null,
-      fallbackDurationSec: number = 60
+      fallbackDurationSec: number = 60,
+      title?: string
     ) => {
       if (isLoading) return;
 
@@ -92,10 +102,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       await unloadCurrent();
       activeIdRef.current = paperId;
       setActivePaperId(paperId);
+      setActiveTitle(title ?? null);
       setDurationMs(fallbackDurationSec * 1000);
 
       try {
-        await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
+        await Audio.setAudioModeAsync({
+          playsInSilentModeIOS: true,
+          staysActiveInBackground: true,
+        });
         const cachedUri = await getCachedAudioUri(paperId);
         const uri =
           cachedUri ?? resolveAudioUrl(paperId, audioUrl, DEFAULT_API_URL);
@@ -136,6 +150,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     <AudioPlayerContext.Provider
       value={{
         activePaperId,
+        activeTitle,
         isPlaying,
         isLoading,
         positionMs,

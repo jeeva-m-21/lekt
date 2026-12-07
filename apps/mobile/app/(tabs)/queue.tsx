@@ -5,17 +5,10 @@ import { useFocusEffect } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { WifiOff } from "lucide-react-native";
 import type { FeedItem } from "@lekt/shared";
-import { MobilePaperCard } from "../../src/components/MobilePaperCard";
+import { PaperCard } from "../../src/components/PaperCard";
 import { SaveSheet } from "../../src/components/SaveSheet";
-import { DEFAULT_API_URL } from "../../src/lib/feedData";
 import { useLibrary } from "../../src/lib/libraryStore";
-import {
-  enqueueInteraction,
-  flushOutbox,
-  generateEventId,
-  getBookmarkedCards,
-  removeBookmarkedCard,
-} from "../../src/lib/offlineStore";
+import { getBookmarkedCards } from "../../src/lib/offlineStore";
 import { useLektTheme } from "../../src/lib/theme";
 
 export default function QueueScreen() {
@@ -36,35 +29,10 @@ export default function QueueScreen() {
     }, [loadQueue])
   );
 
-  const handleUnbookmark = useCallback(async (item: FeedItem) => {
-    await removeBookmarkedCard(item.paper.id);
-    setQueuedItems((prev) =>
-      prev.filter((entry) => entry.paper.id !== item.paper.id)
-    );
-    await enqueueInteraction({
-      id: generateEventId(),
-      paper_id: item.paper.id,
-      feed_query_id: null,
-      interaction_type: "unbookmark",
-      dwell_ms: null,
-      client_ts: new Date().toISOString(),
-    });
-    void flushOutbox(DEFAULT_API_URL);
-  }, []);
-
-  const handleToggleLike = useCallback(
-    async (item: FeedItem) => {
-      const next = !library.likedIds[item.paper.id];
-      library.setLiked(item.paper.id, next);
-      await enqueueInteraction({
-        id: generateEventId(),
-        paper_id: item.paper.id,
-        feed_query_id: null,
-        interaction_type: next ? "like" : "unlike",
-        dwell_ms: null,
-        client_ts: new Date().toISOString(),
-      });
-      void flushOutbox(DEFAULT_API_URL);
+  const handleUnbookmark = useCallback(
+    (item: FeedItem) => {
+      library.toggleBookmark(item);
+      setQueuedItems((prev) => prev.filter((e) => e.paper.id !== item.paper.id));
     },
     [library]
   );
@@ -79,7 +47,7 @@ export default function QueueScreen() {
         style={[styles.headerBar, { borderBottomColor: colors.borderSubtle }]}
       >
         <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-          Offline Queue
+          Queue
         </Text>
         <View
           style={[
@@ -102,7 +70,7 @@ export default function QueueScreen() {
       {queuedItems.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-            Your Offline Queue is empty
+            Your queue is empty
           </Text>
           <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
             Bookmark papers in the Feed to cache their summaries and audio briefs
@@ -121,18 +89,13 @@ export default function QueueScreen() {
             mode,
           }}
           renderItem={({ item }) => (
-            <MobilePaperCard
+            <PaperCard
               item={item}
               liked={Boolean(library.likedIds[item.paper.id])}
               bookmarked={true}
               saved={library.isPaperSaved(item.paper.id)}
-              offlineReady={true}
-              onToggleLike={(target) => {
-                void handleToggleLike(target);
-              }}
-              onToggleBookmark={(target) => {
-                void handleUnbookmark(target);
-              }}
+              onToggleLike={library.toggleLike}
+              onToggleBookmark={handleUnbookmark}
               onSaveToCollection={(target) => setSaveTarget(target)}
             />
           )}
@@ -147,18 +110,8 @@ export default function QueueScreen() {
           saveTarget ? (library.paperCollections[saveTarget.paper.id] ?? []) : []
         }
         onAddCollection={library.addCollection}
-        onSave={async (collectionIds) => {
-          if (!saveTarget) return;
-          library.setPaperCollectionsForId(saveTarget, collectionIds);
-          await enqueueInteraction({
-            id: generateEventId(),
-            paper_id: saveTarget.paper.id,
-            feed_query_id: null,
-            interaction_type: collectionIds.length > 0 ? "save" : "unsave",
-            dwell_ms: null,
-            client_ts: new Date().toISOString(),
-          });
-          void flushOutbox(DEFAULT_API_URL);
+        onSave={(collectionIds) => {
+          if (saveTarget) library.setPaperCollectionsForId(saveTarget, collectionIds);
         }}
         onClose={() => setSaveTarget(null)}
       />
