@@ -28,13 +28,15 @@ export default function TabsLayout() {
           backgroundColor: colors.bgCanvas,
           borderTopColor: colors.borderSubtle,
           borderTopWidth: 1,
-          // grow with the gesture-nav / home-indicator inset instead of clipping labels
-          height: 56 + insets.bottom,
-          paddingBottom: Math.max(insets.bottom, 8),
-          paddingTop: 6,
+          // 28px icon box + 14px label + breathing room, plus the gesture-nav / home-indicator
+          // inset (the old fixed 60px ignored the inset and clipped labels on Android).
+          height: 64 + insets.bottom,
+          paddingTop: 4,
+          paddingBottom: insets.bottom + 4,
           elevation: 0,
         },
-        tabBarLabelStyle: { fontFamily: FONTS.bodySemi, fontSize: 11 },
+        tabBarLabelStyle: { fontFamily: FONTS.bodySemi, fontSize: 11, lineHeight: 14 },
+        tabBarLabelPosition: "below-icon",
         tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textMuted,
       }}

@@ -1,0 +1,151 @@
+{
+ "source": "ar5iv",
+ "figures": [],
+ "glossary": [
+  {
+   "term": "Stochastic approximation (SA)",
+   "in_paper": "The paper's general object of study; $w_t \\in \\mathbb{R}^d$, $\\alpha_t$ the learning rates, $Y_t \\in \\mathcal{Y}$ the noise, and $H:\\mathbb{R}^d \\times \\mathcal{Y} \\to \\mathbb{R}^d$ the update generator.",
+   "definition": "An iterative scheme $w_{t+1} = w_t + \\alpha_t(H(w_t, Y_t) - w_t)$ that updates a weight vector using a noisy, possibly state-dependent increment with a decaying learning rate."
+  },
+  {
+   "term": "Markovian noise",
+   "in_paper": "Handled via a unique stationary distribution $d_{\\mathcal{Y}}$ and geometric mixing with constants $\\varrho \\in [0,1)$ and $C$; this is the regime where prior rate results fail.",
+   "definition": "Noise whose distribution at time $t$ depends on the past only through the previous noise state, so $Y_t$ forms a Markov chain rather than an i.i.d. sequence."
+  },
+  {
+   "term": "Mean ODE",
+   "in_paper": "Its discretization is the paper's key technical object: instead of constant-length intervals, the flow is discretized into intervals of diminishing length $\\bar{\\alpha}_m$ anchored at $t_m$.",
+   "definition": "The deterministic differential equation $\\dot{w} = h(w) - w$ whose flow describes the expected trajectory of the stochastic iterates."
+  }
+ ],
+ "sections": [
+  {
+   "id": "sec-1",
+   "number": "1",
+   "heading": "Introduction",
+   "compact_lead": "The SA template, why Markovian noise breaks existing rate tools, and the paper's claims",
+   "compact_bullets": [
+    {
+     "lead": "The (SA) template",
+     "text": "Stochastic approximation iterates $w_{t+1} = w_t + \\alpha_t\\big(H(w_t, Y_t) - w_t\\big)$ with learning rates $\\alpha_t$ and noise $Y_t \\in \\mathcal{Y}$. When $H$ does not depend on $w$, $\\alpha_t = 1/(t+1)$, and $Y_t$ are i.i.d., $w_t$ is a running average for $\\mathbb{E}[H(Y_t)]$, so the law of large numbers gives almost sure convergence."
+    },
+    {
+     "lead": "Convergence was known; rates were not",
+     "text": "A large body of work (Benveniste et al., 1990; Kushner and Yin, 2003; Borkar, 2009) proves almost sure convergence of $w_t$, but quantitative rates under Markovian noise with nonlinear $H$ were missing. The paper targets exactly that gap, plus concentration."
+    }
+   ],
+   "original_blocks": [
+    {
+     "id": "b-1-1",
+     "text": "Stochastic approximation refers to a class of algorithms that update some weight vector iteratively and stochastically (Robbins and Monro, 1951 ; Benveniste et al., 1990 ; Kushner and Yin, 2003 ; Borkar, 2009 ) . Notable stochastic approximation algorithms include stochastic gradient descent (SGD, Kiefer and Wolfowitz ( 1952 ) ), $Q$ -learning (Watkins, 1989 ; Watkins and Dayan, 1992 ) , and temporal difference learning (TD, Sutton ( 1988 ) ). Typically, a stochastic approximation algorithm adopts the following form",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-1-2",
+     "text": "Here $\\quantity{w_t \\in\\R^d}$ is the stochastic iterates, $\\quantity{\\alpha_t}$ is a sequence of learning rates, $\\quantity{Y_t}$ is a sequence of random noise evolving in some space $\\mathcal{Y}$ , and $H:\\mathbb{R}^{d}\\times\\mathcal{Y}\\to\\mathbb{R}^{d}$ is the function that generates the incremental update. The algorithm ( SA ) can be viewed as a generalization of the running average. Indeed, if $H(w,y)$ is independent of $w$ , the learning rate $\\alpha_{t}$ has the form of $\\alpha_{t}=1/(t+1)$ , and $\\quantity{Y_t}$ are i.i.d., then $w_{t}$ can be regarded as the running average for computing $\\mathbb{E}\\quantity[H(Y_t)]$ . The law of large numbers (LLN) guarantees the almost sure convergence of a running average to the true expectation. Similarly, numerous works have been able to prove the almost sure convergence of $\\quantity{w_t}$ in ( SA ) (Benveniste et al., 1990 ; Kushner and Yin, 2003 ; Borkar, 2009 ; Borkar et al., 2021 ; Liu et al., 2024 ) . It is well known that LLN is accompanied by a few other theorems that characterize the fluctuation of the running average, e.g., the central limit theorem (CLT), the functional central limit theorem (FCLT), Hoeffding\u2019s inequality, and the law of the iterated logarithm (LIL). Similarly, versions of CLT and FCLT have also been well established for the stochastic iterates $\\quantity{w_t}$ in ( SA ) (Benveniste et al., 1990 ; Borkar, 2009 ; Borkar et al., 2021 ) . But the development of a Hoeffding\u2019s inequality (cf. a maximal concentration bound with exponential tails) and a LIL (cf. an almost sure convergence rate) for ( SA ) is less satisfactory, as summarized by Tables 1 and 2 . We defer a detailed discussion of those works to Section 4 . But in short, previous works usually fall short in two aspects. The first is that many previous works assume $H$ is linear and then expand their analysis based on products of Hurwitz matrices. But in many important reinforcement learning (RL, Sutton and Barto ( 2018 ) ) algorithms, the corresponding $H$ is nonlinear. The second is that many previous works assume $\\quantity{Y_t}$ are i.i.d. But in many important RL algorithms, $\\quantity{Y_t}$ is a Markov chain.",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-1-3",
+     "text": "Contributions. This work makes two key contributions towards closing the aforementioned gaps. Namely, this work allows $\\quantity{Y_t}$ to be a Markov chain and $H(w,y)$ to be nonlinear, as long as $H(w,y)$ is a noisy estimation of some contractive operator. Under these weak assumptions, this work establishes, for the iterates $\\quantity{w_t}$ generated by ( SA ), (1) the first almost sure convergence rate (Table 1 ) and (2) the first maximal concentration bound with exponential tails (Table 2 ). By \u201cmaximal\u201d, we mean that our bound holds for all $t$ . As a corollary, we also obtain $L^{p}$ convergence rates. Notably, as it can be seen from Tables 1 and 2 , this work is the only work that appears simultaneously in both tables. We also note that in those tables, we do not include works that only consider SGD as many RL algorithms are not SGD (Sutton and Barto, 2018 ) . The discussion of SGD is deferred to Section 4 . As applications (Section 3 ), we obtain the first almost sure convergence rate for $Q$ -learning with Markovian samples without count-based learning rates and the first concentration bound for off-policy TD with Markovian samples.",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-1-4",
+     "text": "Technical Innovation. A common approach to studying the stochastic and discrete iterates in ( SA ) is to relate them to deterministic and continuous trajectories of the mean ODE $\\derivative{w(t)}{t}=h(w(t))-w(t)$ with $h(w)$ denoting the expectation of $H(w,y)$ . This ODE-based approach has seen celebrated success in establishing the desired almost sure convergence in past decades (Benveniste et al., 1990 ; Bertsekas and Tsitsiklis, 1996 ; Kushner and Yin, 2003 ; Borkar, 2009 ; Borkar et al., 2021 ; Liu et al., 2024 ) . In those works, the non-negative real axis is divided into intervals with a fixed length $T$ , corresponding to Euler\u2019s discretization of the ODE with an interval $T$ up to some noise. The key technical innovation in our work is to divide the non-negative real axis into intervals with diminishing length $\\quantity{T_m}$ . Namely, we will construct a sequence of anchors $\\quantity{t_m}_{m=0,1,\\dots}$ such that the distance between two anchors, $\\bar{\\alpha}_{m}=\\sum_{t=t_{m}}^{t_{m+1}-1}\\alpha_{t}$ , is roughly $T_{m}$ . Then we examine the iterates $\\quantity{w_t}$ in ( SA ) in the timescale $\\quantity{t_m}$ . In other words, we rewrite ( SA ) as ( Skeleton SA )",
+     "type": "paragraph"
+    }
+   ],
+   "compact_figure_ids": []
+  },
+  {
+   "id": "sec-2",
+   "number": "2",
+   "heading": "Main Results",
+   "compact_lead": "Assumptions, the two main theorems, and the pseudo-contraction extension",
+   "compact_bullets": [
+    {
+     "lead": "Geometric mixing of the noise chain",
+     "text": "The Markov chain $Y_t$ has a unique stationary distribution $d_{\\mathcal{Y}}$ and mixes geometrically: with transition kernel $P$ there are $\\varrho \\in [0,1)$ and $C$ such that the $n$-step kernel satisfies a geometric bound. This is the standard assumption in analyses of Markovian noise (Bertsekas and Tsitsiklis, 1996; Srikant and Ying, 2019; Borkar et al., 2021)."
+    },
+    {
+     "lead": "Contraction and the fixed point $w_*$",
+     "text": "Define $h(w) \\doteq \\mathbb{E}_{y\\sim d_{\\mathcal{Y}}}[H(w,y)]$, so the expected update $h(w)-w$ is the residual of the fixed point problem $h(w)=w$. Assumption 2.2 requires a contraction with constant $\\kappa \\in [0,1)$ in some norm, giving a unique fixed point $w_*$ by Banach's fixed point theorem."
+    }
+   ],
+   "original_blocks": [
+    {
+     "id": "b-2-1",
+     "text": "The Markov chain $\\quantity{Y_t}$ adopts a unique stationary distribution $d_{\\mathcal{Y}}$ and mixes geometrically. In other words, let $P$ be the transition kernel of $\\quantity{Y_t}$ and $P^{n}$ be the $n$ -step transition kernel. Then there exist some constants $\\varrho\\in[0,1)$ and $C_{\\text{A\\ref{assu markov chain}}}$ such that for any $y,n$",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-2-2",
+     "text": "This geometrically mixing assumption is standard in analyses concerning Markovian noise, see, e.g., Bertsekas and Tsitsiklis ( 1996 ); Srikant and Ying ( 2019 ); Borkar et al. ( 2021 ) . Define $h(w)\\doteq\\mathbb{E}_{y\\sim d_{\\mathcal{Y}}}\\quantity[H(w, y)]$ . Then, the expected update $h(w)-w$ can be viewed as the residual of the fixed point problem of $h(w)=w$ . This motivates the following contraction assumption.",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-2-3",
+     "text": "There exist some $\\kappa\\in[0,1)$ and some norm $\\norm{\\cdot}$ such that for any $w,w^{\\prime}$ ,",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-2-4",
+     "text": "We then use $w_{*}$ to denote the unique fixed point of $h$ , thanks to Banach\u2019s fixed point theorem. Since the norm $\\norm{\\cdot}$ in Assumption 2.2 is arbitrary, this contraction assumption is easily satisfied in many RL algorithms.",
+     "type": "paragraph"
+    }
+   ],
+   "compact_figure_ids": []
+  },
+  {
+   "id": "sec-3",
+   "number": "3",
+   "heading": "Reinforcement Learning Applications",
+   "compact_lead": "MDP setup and the two reinforcement learning applications",
+   "compact_bullets": [
+    {
+     "lead": "Finite MDP and Bellman operator",
+     "text": "The MDP has finite $\\mathcal{S}$, finite $\\mathcal{A}$, reward $r:\\mathcal{S}\\times\\mathcal{A}\\to\\mathbb{R}$, transition $p:\\mathcal{S}\\times\\mathcal{S}\\times\\mathcal{A}\\to[0,1]$, initial distribution $p_0$, and discount $\\gamma \\in [0,1)$. The Bellman optimality operator $\\mathcal{T}_*$ is a $\\gamma$-contraction in $\\|\\cdot\\|_\\infty$, so $q_*$ satisfying $q_* = \\mathcal{T}_* q_*$ is unique."
+    },
+    {
+     "lead": "Q-learning with Markovian samples",
+     "text": "The $Q$-learning update is a noisy estimate of $\\mathcal{T}_*$ rather than a gradient, and the sampled transitions form a Markov chain. The paper delivers the first almost sure convergence rate for $Q$-learning with Markovian samples that does not require count-based learning rates."
+    }
+   ],
+   "original_blocks": [
+    {
+     "id": "b-3-1",
+     "text": "We now apply our results to generate new analyses of RL algorithms. In particular, we consider a Markov Decision Process (Bellman, 1957 ; Puterman, 2014 ) with a finite state space $\\mathcal{S}$ , a finite action space $\\mathcal{A}$ , a reward function $r:\\mathcal{S}\\times\\mathcal{A}\\to\\mathbb{R}$ , a transition function $p:\\mathcal{S}\\times\\mathcal{S}\\times\\mathcal{A}\\to[0,1]$ , an initial distribution $p_{0}$ , and a discount factor $\\gamma\\in[0,1)$ . At time step 0, an initial state $S_{0}$ is sampled from $p_{0}$ . At time step $t$ , an agent at the state $S_{t}$ takes an action $A_{t}\\sim\\mu(\\cdot|S_{t})$ , where $\\mu$ is the behavior policy. A reward $R_{t+1}\\doteq r(S_{t},A_{t})$ is emitted, and the agent proceeds to a successor state $S_{t+1}\\sim p(\\cdot|S_{t},A_{t})$ .",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-3-2",
+     "text": "The goal of $Q$ -learning is to find the optimal action value function $q_{*}\\in\\mathbb{R}^{\\mathcal{S}\\times\\mathcal{A}}$ satisfying $q_{*}=\\mathcal{T}_{*}q_{*}$ , where $\\mathcal{T}_{*}:\\mathbb{R}^{\\mathcal{S}\\times\\mathcal{A}}\\to\\mathbb{R}^{\\mathcal{S}\\times\\mathcal{A}}$ is the Bellman optimality operator defined as $(\\mathcal{T}_{*}q)(s,a)\\doteq r(s,a)+\\gamma\\sum_{s^{\\prime}}p(s^{\\prime}|s,a)\\max_{a^{\\prime}}q(s^{\\prime},a^{\\prime})$ . It is well-known that $\\mathcal{T}_{*}$ is a $\\gamma$ -contraction w.r.t. $\\norm{\\cdot}_{\\infty}$ (Puterman, 2014 ) . As a result, $q_{*}$ is well-defined and unique. $Q$ -learning is the most powerful and widely used method to find this $q_{*}$ . In its simplest and most straightforward form, $Q$ -learning performs the following updates to get the stochastic iterates $\\quantity{q_t}$ as",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-3-3",
+     "text": "This update rule can be written in a compact form as",
+     "type": "paragraph"
+    },
+    {
+     "id": "b-3-4",
+     "text": "where $\\mathbbm{1}$ is the indicator function. Let $d_{\\mu}$ be the stationary state distribution under the behavior policy $\\mu$ . Define $h(q)\\doteq\\mathbb{E}_{s\\sim d_{\\mu},a\\sim\\mu(\\cdot|s),s^{\\prime}\\sim p(\\cdot|s,a)}\\quantity[H(q, (s, a, s'))]$ . Proposition 3.1 of Chen et al. ( 2021 ) proves that $h(q)$ is a $\\gamma^{\\prime}$ -contraction w.r.t. $\\norm{\\cdot}_{\\infty}$ for some $\\gamma^{\\prime}\\in[0,1)$ and has $q_{*}$ as its unique fixed point, which immediately allows us to invoke Theorems 1 and 2 .",
+     "type": "paragraph"
+    }
+   ],
+   "compact_figure_ids": []
+  }
+ ],
+ "scope_tags": [
+  "stochastic approximation",
+  "Markovian noise",
+  "concentration bounds",
+  "Q-learning"
+ ],
+ "source_url": "https://ar5iv.labs.arxiv.org/html/2411.13711",
+ "recall_answer": "The key device is a discretization of the mean ODE into intervals of diminishing (not constant) length $\\bar{\\alpha}_m$ anchored at $t_m$, which yields skeleton iterates $w_{t_m}$ forming a new SA on the $t_m$ timescale with $\\alpha_t \\le C T_m^2$ inside each interval. Theorem 1 gives the first almost sure convergence rate for contractive stochastic approximation with Markovian noise and nonlinear $H$; Theorem 2 gives the first maximal concentration bound with exponential tails, from which $L^{p}$ convergence rates follow as a corollary. The two RL applications are $Q$-learning with Markovian samples (first a.s. rate without count-based learning rates) and off-policy temporal difference learning with Markovian samples (first concentration bound).",
+ "recall_prompt": "What is the key technical device of this paper, what are its two headline theorems, and which two reinforcement learning algorithms does it deliver new results for?",
+ "abstract_compact": "The paper proves the first almost sure convergence rate and the first maximal concentration bound with exponential tails for contractive stochastic approximation with Markovian noise, with $L^{p}$ convergence rates as a corollary. The engine is a discretization of the mean ODE into intervals of diminishing (not constant) length, which yields the first a.s. rate for $Q$-learning with Markovian samples without count-based learning rates and the first concentration bound for off-policy temporal difference learning.",
+ "abstract_original": "This paper establishes the first almost sure convergence rate and the first maximal concentration bound with exponential tails for general contractive stochastic approximation algorithms with Markovian noise. As a corollary, we also obtain convergence rates in $L^{p}$ . Key to our successes is a nov"
+}

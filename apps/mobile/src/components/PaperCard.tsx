@@ -238,7 +238,7 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
     borderRadius: 18,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 10,
     marginBottom: 12,
@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
   footer: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 2,
     marginTop: 14,
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -282,11 +282,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     height: 30,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     borderRadius: 9,
   },
   pillText: { fontFamily: FONTS.bodySemi, fontSize: 12 },
   mono: { fontFamily: FONTS.mono, fontSize: 11 },
   spacer: { flex: 1 },
-  icon: { width: 34, height: 34, alignItems: "center", justifyContent: "center" },
+  icon: { width: 30, height: 34, alignItems: "center", justifyContent: "center" },
 });

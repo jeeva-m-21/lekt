@@ -15,3 +15,5 @@ __pycache__/
 .DS_Store
 audio_cache/
 *.tsbuildinfo
+.playwright-mcp/
+apps/mobile/.testbed-dist/
