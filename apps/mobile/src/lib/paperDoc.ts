@@ -56,15 +56,32 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const obj = (v: unknown): Raw | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : null;
 
+/** "Figure 1: Foo [21]" with label "Figure 1" -> "Foo" (the label is rendered separately). */
+function cleanCaption(caption: string, label: string): string {
+  let c = caption.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, "");
+  if (label) c = c.replace(/^\s*(?:fig(?:ure)?\.?)\s*\d+[a-z]?\s*[:.]\s*/i, "");
+  return c.trim();
+}
+
+/** PDF extraction leaves "[ 13 ] ," and "word ." — tighten brackets and space before punctuation. */
+function tidyText(t: string): string {
+  return t
+    .replace(/\[\s*(\d+(?:\s*[,–-]\s*\d+)*)\s*\]/g, (_m, inner: string) =>
+      `[${inner.replace(/\s*,\s*/g, ", ").replace(/\s*([–-])\s*/g, "$1")}]`
+    )
+    .replace(/\s+([.,;:!?)])(?=\s|$)/g, "$1"); // not " .5"
+}
+
 function parseFigure(raw: unknown): DocFigure | null {
   const f = obj(raw);
   const url = f ? str(f.url) : "";
   if (!f || !url) return null;
+  const label = str(f.label);
   return {
     id: str(f.id) || url,
-    label: str(f.label) || null,
+    label: label || null,
     url,
-    caption: str(f.caption) || null,
+    caption: cleanCaption(str(f.caption), label) || null,
     reason: str(f.llm_reason) || str(f.reason) || null,
   };
 }
@@ -79,6 +96,7 @@ export function parsePaperDoc(raw: unknown): PaperDoc | null {
   const byId = new Map(figures.map((f) => [f.id, f]));
 
   const sections: DocSection[] = [];
+  const shownCompact = new Set<string>();
   arr(fd.sections).forEach((rawSec, idx) => {
     const s = obj(rawSec);
     if (!s) return;
@@ -93,7 +111,7 @@ export function parsePaperDoc(raw: unknown): PaperDoc | null {
         const fig = byId.get(str(b.figureId) || str(b.figure_id)) ?? parseFigure(b);
         if (fig) blocks.push({ type: "figure", figure: fig });
       } else if (str(b.text)) {
-        blocks.push({ type: "paragraph", text: str(b.text) });
+        blocks.push({ type: "paragraph", text: tidyText(str(b.text)) });
       }
     }
     const compactBullets: DocBullet[] = arr(s.compact_bullets)
@@ -109,7 +127,8 @@ export function parsePaperDoc(raw: unknown): PaperDoc | null {
       .filter((b): b is DocBullet => b !== null && Boolean(b.lead || b.text));
     const compactFigures = arr(s.compact_figure_ids)
       .map((id) => byId.get(str(id)))
-      .filter((f): f is DocFigure => Boolean(f));
+      .filter((f): f is DocFigure => Boolean(f) && !shownCompact.has(f!.id));
+    compactFigures.forEach((f) => shownCompact.add(f.id));
 
     const heading = str(s.heading) || str(s.title) || `Section ${idx + 1}`;
     const compactLead = str(s.compact_lead) || str(s.compact_summary);

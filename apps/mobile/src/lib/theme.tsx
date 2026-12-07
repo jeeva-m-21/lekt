@@ -13,12 +13,14 @@ export type LektPalette = { [K in keyof (typeof LEKT_COLORS)["dark"]]: string };
  */
 export const FONTS = {
   display: "Newsreader_500Medium",
+  displayItalic: "Newsreader_500Medium_Italic",
   displayBold: "Newsreader_600SemiBold",
   body: "PlusJakartaSans_400Regular",
   bodyMedium: "PlusJakartaSans_500Medium",
   bodySemi: "PlusJakartaSans_600SemiBold",
   bodyBold: "PlusJakartaSans_700Bold",
-  mono: "monospace",
+  // Android maps "monospace" to the OEM system font (rounded on OPPO/ColorOS): use the body face
+  mono: "PlusJakartaSans_500Medium",
 } as const;
 
 interface ThemeContextValue {

@@ -40,7 +40,20 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
-      "expo-font"
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/Newsreader_500Medium.ttf",
+            "./assets/fonts/Newsreader_500Medium_Italic.ttf",
+            "./assets/fonts/Newsreader_600SemiBold.ttf",
+            "./assets/fonts/PlusJakartaSans_400Regular.ttf",
+            "./assets/fonts/PlusJakartaSans_500Medium.ttf",
+            "./assets/fonts/PlusJakartaSans_600SemiBold.ttf",
+            "./assets/fonts/PlusJakartaSans_700Bold.ttf"
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

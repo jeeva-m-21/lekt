@@ -1,5 +1,5 @@
 import React, { memo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import {
   Bookmark,
@@ -50,6 +50,8 @@ function PaperCardImpl({
   const { colors } = useLektTheme();
   const audio = useAudioPlayer();
   const [expanded, setExpanded] = useState(false);
+  // ~360dp phones: the footer row only has ~300px, so the audio pill drops its label
+  const narrow = useWindowDimensions().width < 380;
   const [layer, setLayer] = useState<LayerKey>("problem");
 
   const { paper, card } = item;
@@ -189,9 +191,11 @@ function PaperCardImpl({
           ) : (
             <Headphones size={13} color={colors.textMuted} />
           )}
-          <Text style={[styles.mono, { color: isThisAudio ? colors.accentSignal : colors.textMuted }]}>
-            {card.audio_duration_sec}s
-          </Text>
+          {narrow ? null : (
+            <Text style={[styles.mono, { color: isThisAudio ? colors.accentSignal : colors.textMuted }]}>
+              {card.audio_duration_sec}s
+            </Text>
+          )}
         </Pressable>
 
         <View style={styles.spacer} />
@@ -288,5 +292,5 @@ const styles = StyleSheet.create({
   pillText: { fontFamily: FONTS.bodySemi, fontSize: 12 },
   mono: { fontFamily: FONTS.mono, fontSize: 11 },
   spacer: { flex: 1 },
-  icon: { width: 30, height: 34, alignItems: "center", justifyContent: "center" },
+  icon: { width: 29, height: 34, alignItems: "center", justifyContent: "center" },
 });

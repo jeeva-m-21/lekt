@@ -37,6 +37,7 @@ export default function TabsLayout() {
         },
         tabBarLabelStyle: { fontFamily: FONTS.bodySemi, fontSize: 11, lineHeight: 14 },
         tabBarLabelPosition: "below-icon",
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textMuted,
       }}

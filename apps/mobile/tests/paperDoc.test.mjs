@@ -70,3 +70,38 @@ test("glossary terms with a parenthetical acronym match either form, not inside 
   const segs = glossarySegments("We study stochastic approximation here; SAMPLE is not it.", terms, new Set());
   assert.deepEqual(segs.filter((s) => s.term).map((s) => s.text), ["stochastic approximation"]);
 });
+
+test("figure captions drop a repeated 'Figure N:' prefix and citation markers", () => {
+  const doc = parsePaperDoc({
+    figures: [
+      { id: "f1", label: "Figure 1", url: "https://x/1.png", caption: "Figure 1: Serverless Computing Architecture [21]" },
+      { id: "f2", label: "Fig. 2", url: "https://x/2.png", caption: "Fig. 2. Cold start [1, 4] timeline" },
+      { id: "f3", label: null, url: "https://x/3.png", caption: "Figure 3: kept when there is no label" },
+    ],
+    sections: [{ heading: "Intro", original_blocks: [{ type: "paragraph", text: "x" }] }],
+  });
+  assert.equal(doc.figures[0].caption, "Serverless Computing Architecture");
+  assert.equal(doc.figures[1].caption, "Cold start timeline");
+  assert.equal(doc.figures[2].caption, "Figure 3: kept when there is no label");
+});
+
+test("a figure is shown in the compact view only the first time it is referenced", () => {
+  const doc = parsePaperDoc({
+    figures: [{ id: "f1", url: "https://x/1.png" }, { id: "f2", url: "https://x/2.png" }],
+    sections: [
+      { heading: "A", compact_lead: "a", compact_figure_ids: ["f1", "f2"] },
+      { heading: "B", compact_lead: "b", compact_figure_ids: ["f2"] },
+    ],
+  });
+  assert.deepEqual(doc.sections[0].compactFigures.map((f) => f.id), ["f1", "f2"]);
+  assert.deepEqual(doc.sections[1].compactFigures.map((f) => f.id), []);
+});
+
+test("original paragraphs tidy extracted citation spacing", () => {
+  const doc = parsePaperDoc({
+    sections: [{ heading: "Intro", original_blocks: [
+      { type: "paragraph", text: "computing [ 13 ] in cloud management [ 23 ] . Models (LLMs) [ 12 , 14 ] , especially [ 3 – 5 ] ." },
+    ] }],
+  });
+  assert.equal(doc.sections[0].blocks[0].text, "computing [13] in cloud management [23]. Models (LLMs) [12, 14], especially [3–5].");
+});

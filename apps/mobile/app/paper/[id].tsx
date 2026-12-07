@@ -163,9 +163,18 @@ function FigureCard({
   );
 }
 
-export default function PaperReaderScreen() {
+/**
+ * Remount per paper: navigating paper -> paper (deep link, related link) reuses the route's
+ * component, which would otherwise carry over the old item, scroll offset and restore flag
+ * (and save the old offset under the new paper's id).
+ */
+export default function PaperReaderRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const paperId = typeof id === "string" ? id : "";
+  return <PaperReaderScreen key={paperId} paperId={paperId} />;
+}
+
+function PaperReaderScreen({ paperId }: { paperId: string }) {
   const router = useRouter();
   const { colors, mode, toggleTheme } = useLektTheme();
   const audio = useAudioPlayer();

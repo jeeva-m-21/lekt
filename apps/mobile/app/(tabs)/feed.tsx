@@ -52,6 +52,13 @@ export default function FeedScreen() {
 
   const [rankMode, setRankMode] = useState<RankingMode>("balanced");
   const [topicId, setTopicId] = useState("all");
+  const chipsRef = useRef<ScrollView>(null);
+  const chipX = useRef<Record<string, number>>({});
+  // a restored topic can sit off-screen: keep the selected chip in view
+  useEffect(() => {
+    const x = chipX.current[topicId];
+    if (x !== undefined) chipsRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: true });
+  }, [topicId]);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -283,6 +290,7 @@ export default function FeedScreen() {
           })}
         </View>
         <ScrollView
+          ref={chipsRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chips}
@@ -293,6 +301,10 @@ export default function FeedScreen() {
               <Pressable
                 key={t.id}
                 onPress={() => setTopicId(t.id)}
+                onLayout={(e) => {
+                  chipX.current[t.id] = e.nativeEvent.layout.x;
+                  if (active) chipsRef.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 16), animated: false });
+                }}
                 style={[
                   styles.chip,
                   {
@@ -348,15 +360,25 @@ export default function FeedScreen() {
               {status === "offline"
                 ? "Check your connection. Papers in your Queue are still readable offline."
                 : debouncedQuery
-                  ? "Try a broader term, or switch the topic to For you."
+                  ? topicId !== "all"
+                    ? `Nothing in ${topic.label}. Try all topics or a broader term.`
+                    : "Try a broader term."
                   : "New papers arrive every morning. Try another topic meanwhile."}
             </Text>
-            <Pressable
-              onPress={() => void load()}
-              style={[styles.retry, { backgroundColor: colors.textPrimary }]}
-            >
-              <Text style={[styles.retryText, { color: colors.bgCanvas }]}>Try again</Text>
-            </Pressable>
+            {(() => {
+              // a no-match search inside a topic: the useful action is widening the topic
+              const widen = status !== "offline" && Boolean(debouncedQuery) && topicId !== "all";
+              return (
+                <Pressable
+                  onPress={() => (widen ? setTopicId("all") : void load())}
+                  style={[styles.retry, { backgroundColor: colors.textPrimary }]}
+                >
+                  <Text style={[styles.retryText, { color: colors.bgCanvas }]}>
+                    {widen ? "Search all topics" : "Try again"}
+                  </Text>
+                </Pressable>
+              );
+            })()}
           </View>
         )
       ) : (
@@ -426,7 +448,7 @@ const styles = StyleSheet.create({
     paddingTop: 2,
     paddingBottom: 10,
   },
-  date: { fontFamily: FONTS.display, fontSize: 15, fontStyle: "italic" },
+  date: { fontFamily: FONTS.displayItalic, fontSize: 15 }, // a real italic face; fontStyle would fall back to the system font
   statusPill: { flexDirection: "row", alignItems: "center", gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontFamily: FONTS.bodyMedium, fontSize: 11.5 },

@@ -1,10 +1,13 @@
 import React, { useEffect } from "react";
 import { SplashScreen, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import * as NavigationBar from "expo-navigation-bar";
+import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useFonts } from "expo-font";
 import {
   Newsreader_500Medium,
+  Newsreader_500Medium_Italic,
   Newsreader_600SemiBold,
 } from "@expo-google-fonts/newsreader";
 import {
@@ -23,6 +26,13 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootNavigator() {
   const { mode, colors } = useLektTheme();
+
+  // Android's gesture/button bar otherwise stays black in light mode.
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    void NavigationBar.setBackgroundColorAsync(colors.bgCanvas).catch(() => {});
+    void NavigationBar.setButtonStyleAsync(mode === "dark" ? "light" : "dark").catch(() => {});
+  }, [mode, colors.bgCanvas]);
 
   return (
     <>
@@ -50,6 +60,7 @@ function RootNavigator() {
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     Newsreader_500Medium,
+    Newsreader_500Medium_Italic,
     Newsreader_600SemiBold,
     PlusJakartaSans_400Regular,
     PlusJakartaSans_500Medium,
