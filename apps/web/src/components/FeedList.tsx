@@ -9,11 +9,13 @@ import {
   fetchCollections,
   fetchFeed,
   fetchQueries,
+  fetchStats,
   fetchSyncDelta,
   getDeviceId,
   savePaperToCollection,
   sendInteraction,
   type CollectionRecord,
+  type FeedStats,
   type FocusQueryRecord,
   type RankingMode,
 } from "../lib/api";
@@ -48,7 +50,10 @@ const STORAGE_KEYS = {
   paperCollections: "lekt-paper-collections",
   paperTags: "lekt-paper-tags",
   paperNotes: "lekt-paper-notes",
+  knownItems: "lekt-known-items",
 } as const;
+
+const MAX_KNOWN_ITEMS = 300;
 
 function readStoredJson<T>(key: string): T | null {
   if (typeof window === "undefined") return null;
@@ -128,7 +133,7 @@ function sortFeedItems(list: FeedItem[], mode: RankingMode): FeedItem[] {
   return copy.sort((a, b) => b.ranking_meta.score - a.ranking_meta.score);
 }
 
-export function FeedList({ items }: FeedListProps) {
+export function FeedList({ items: initialItems }: FeedListProps) {
   const router = useRouter();
   const [activeView, setActiveView] = useState<NavView>("feed");
   const [activeTopicId, setActiveTopicId] = useState<string>("all");
@@ -142,10 +147,10 @@ export function FeedList({ items }: FeedListProps) {
   const [remoteFeedItems, setRemoteFeedItems] = useState<FeedItem[] | null>(
     null
   );
-  const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(items.length === 0);
+  const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(initialItems.length === 0);
 
   const [activeId, setActiveId] = useState<string | null>(
-    items[0]?.paper.id ?? null
+    initialItems[0]?.paper.id ?? null
   );
   const [readerPaperId, setReaderPaperId] = useState<string | null>(null);
   const [readIds, setReadIds] = useState<Record<string, boolean>>({});
@@ -156,7 +161,7 @@ export function FeedList({ items }: FeedListProps) {
   // Lifted interaction state so Sidebar counts & Queue/Library views update live
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
-    for (const item of items) {
+    for (const item of initialItems) {
       if (item.user_state.liked) map[item.paper.id] = true;
     }
     return map;
@@ -165,7 +170,7 @@ export function FeedList({ items }: FeedListProps) {
   const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>(
     () => {
       const map: Record<string, boolean> = {};
-      for (const item of items) {
+      for (const item of initialItems) {
         if (item.user_state.bookmarked) map[item.paper.id] = true;
       }
       return map;
@@ -174,7 +179,7 @@ export function FeedList({ items }: FeedListProps) {
 
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
-    for (const item of items) {
+    for (const item of initialItems) {
       if (item.user_state.collection_ids.length > 0) map[item.paper.id] = true;
     }
     return map;
@@ -187,13 +192,24 @@ export function FeedList({ items }: FeedListProps) {
     Record<string, string[]>
   >(() => {
     const map: Record<string, string[]> = {};
-    for (const item of items) {
+    for (const item of initialItems) {
       if (item.user_state.collection_ids.length > 0) {
         map[item.paper.id] = item.user_state.collection_ids;
       }
     }
     return map;
   });
+
+  // Every paper this browser has loaded (the page renders with no server items so it never blocks on
+  // a cold API). Counts, Queue, Library, reader and save-modal lookups all read from this pool;
+  // reading only the empty server prop is what made every sidebar count 0.
+  const [knownItems, setKnownItems] = useState<Record<string, FeedItem>>(() => {
+    const map: Record<string, FeedItem> = {};
+    for (const item of initialItems) map[item.paper.id] = item;
+    return map;
+  });
+  const items = useMemo(() => Object.values(knownItems), [knownItems]);
+  const [stats, setStats] = useState<FeedStats | null>(null);
 
   const [paperTags, setPaperTags] = useState<Record<string, string[]>>({});
   const [paperNotes, setPaperNotes] = useState<Record<string, string>>({});
@@ -360,6 +376,32 @@ export function FeedList({ items }: FeedListProps) {
       });
     }
   }, []);
+
+  useEffect(() => {
+    const stored = readStoredJson<FeedItem[]>(STORAGE_KEYS.knownItems);
+    if (Array.isArray(stored) && stored.length > 0) {
+      setKnownItems((prev) => {
+        const next = { ...prev };
+        for (const item of stored) if (item?.paper?.id && !next[item.paper.id]) next[item.paper.id] = item;
+        return next;
+      });
+    }
+    void fetchStats().then((s) => s && setStats(s));
+  }, []);
+
+  useEffect(() => {
+    if (!remoteFeedItems || remoteFeedItems.length === 0) return;
+    setKnownItems((prev) => {
+      const next = { ...prev };
+      for (const item of remoteFeedItems) next[item.paper.id] = item;
+      // keep the newest MAX_KNOWN_ITEMS so localStorage stays small
+      const trimmed = Object.values(next)
+        .sort((a, b) => b.paper.published_at.localeCompare(a.paper.published_at))
+        .slice(0, MAX_KNOWN_ITEMS);
+      writeStoredJson(STORAGE_KEYS.knownItems, trimmed);
+      return Object.fromEntries(trimmed.map((i) => [i.paper.id, i]));
+    });
+  }, [remoteFeedItems]);
 
   useSyncStream({
     onDelta: () => {
@@ -560,12 +602,17 @@ export function FeedList({ items }: FeedListProps) {
     FOCUS_TOPICS.find((t) => t.id === activeTopicId) ?? FOCUS_TOPICS[0];
 
   const topicCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: items.length };
+    const counts: Record<string, number> = { all: stats?.total_papers ?? items.length };
     for (const topic of FOCUS_TOPICS) {
       if (topic.categories.length === 0) continue;
-      counts[topic.id] = items.filter((item) =>
+      const loaded = items.filter((item) =>
         item.paper.categories.some((c) => topic.categories.includes(c))
       ).length;
+      // server totals cover the whole library; single-category topics map 1:1
+      const server = stats
+        ? topic.categories.reduce((sum, c) => sum + (stats.categories[c] ?? 0), 0)
+        : 0;
+      counts[topic.id] = Math.max(server, loaded);
     }
     for (const query of customQueries) {
       counts[query.id] = items.filter((item) =>
@@ -573,17 +620,18 @@ export function FeedList({ items }: FeedListProps) {
       ).length;
     }
     return counts;
-  }, [items, customQueries]);
+  }, [items, customQueries, stats]);
 
   const collectionCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const col of collections) {
-      counts[col.id] = items.filter((item) =>
-        paperCollections[item.paper.id]?.includes(col.id)
+      // count membership itself, not just papers that happen to be loaded
+      counts[col.id] = Object.values(paperCollections).filter((ids) =>
+        ids?.includes(col.id)
       ).length;
     }
     return counts;
-  }, [collections, items, paperCollections]);
+  }, [collections, paperCollections]);
 
   const visibleItems = useMemo(() => {
     const sourceItems =
@@ -692,7 +740,7 @@ export function FeedList({ items }: FeedListProps) {
         queueCount={queueCount}
         savedCount={savedCount}
         readCount={readCount}
-        totalCount={items.length}
+        totalCount={stats?.total_papers ?? items.length}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
       />

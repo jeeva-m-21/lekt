@@ -265,6 +265,32 @@ function recordSeenPaperIds(items: FeedItem[]): void {
   }
 }
 
+export interface FeedStats {
+  total_papers: number;
+  categories: Record<string, number>;
+}
+
+/** Real paper totals (overall + per arXiv category) for sidebar counts. */
+export async function fetchStats(): Promise<FeedStats | null> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 65000);
+    const res = await fetch(`${getApiBaseUrl()}/v1/stats`, {
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    window.clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<FeedStats>;
+    if (typeof data.total_papers !== "number" || typeof data.categories !== "object" || !data.categories) {
+      return null;
+    }
+    return { total_papers: data.total_papers, categories: data.categories };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchFeed(params?: {
   queryId?: string;
   mode?: RankingMode;

@@ -468,6 +468,36 @@ def _apply_reload_rotation(
     return unseen + seen
 
 
+@router.get("/stats")
+async def get_stats(db: AsyncSession | None = Depends(get_db)) -> dict[str, Any]:
+    """Readable-paper totals for sidebars: overall and per arXiv category (only papers with a card)."""
+    if db is None:
+        papers = [i.paper for i in load_mock_feed().items]
+        cats: dict[str, int] = {}
+        for p in papers:
+            for c in set(p.categories):
+                cats[c] = cats.get(c, 0) + 1
+        return {"total_papers": len(papers), "categories": cats}
+    try:
+        total = await db.scalar(
+            select(func.count(Paper.id)).join(PaperCard, PaperCard.paper_id == Paper.id)
+        )
+        cat = func.unnest(Paper.categories).label("cat")
+        sub = (
+            select(Paper.id, cat)
+            .join(PaperCard, PaperCard.paper_id == Paper.id)
+            .distinct()
+            .subquery()
+        )
+        rows = (
+            await db.execute(select(sub.c.cat, func.count()).group_by(sub.c.cat))
+        ).all()
+        return {"total_papers": int(total or 0), "categories": {c: int(n) for c, n in rows}}
+    except SQLAlchemyError:
+        await db.rollback()
+        raise HTTPException(status_code=503, detail="stats unavailable")
+
+
 @router.get("/feed", response_model=FeedResponse)
 async def get_feed(
     query_id: UUID | None = None,
