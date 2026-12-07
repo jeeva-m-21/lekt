@@ -57,6 +57,9 @@ class PaperMeta(BaseModel):
     influential_citation_count: int = Field(default=0, ge=0)
     oa_pdf_url: HttpUrl | None = None
     ar5iv_url: HttpUrl | None = None
+    upvotes: int = Field(default=0, ge=0)
+    code_url: HttpUrl | None = None
+    sources: list[str] = Field(default_factory=list)
 
 
 class PaperCardContent(BaseModel):

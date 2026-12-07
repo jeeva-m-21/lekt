@@ -192,6 +192,7 @@ def _rank_feed_items(
             influential_count=item.paper.influential_citation_count,
             age_days=_age_days_from_iso(item.paper.published_at),
             mode=mode,
+            community_upvotes=item.paper.upvotes,
         )
         rrf_norm = (rrf_scores.get(pid, 0.0) / max_rrf) if max_rrf > 0 else 0.0
         combined = 0.80 * base_score + 0.20 * rrf_norm
@@ -361,6 +362,9 @@ def _row_to_feed_item(
             influential_citation_count=paper.influential_citation_count,
             oa_pdf_url=paper.oa_pdf_url,
             ar5iv_url=paper.ar5iv_url,
+            upvotes=paper.community_upvotes or 0,
+            code_url=paper.code_url,
+            sources=list(paper.sources or []),
         ),
         card=PaperCardContent(
             id=card.id,

@@ -52,6 +52,9 @@ export const PaperMetaSchema = z.object({
   influential_citation_count: z.number().int().nonnegative().default(0),
   oa_pdf_url: z.string().url().nullable().optional(),
   ar5iv_url: z.string().url().nullable().optional(),
+  upvotes: z.number().int().nonnegative().default(0),
+  code_url: z.string().url().nullable().optional(),
+  sources: z.array(z.string()).default([]),
 });
 
 export const PaperCardContentSchema = z.object({

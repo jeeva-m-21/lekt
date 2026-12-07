@@ -12,7 +12,10 @@ from app.config import settings
 from app.database import async_session_factory
 from app.models import Paper, PaperCard
 from app.schemas import FeedItem
-from app.services.arxiv_harvester import ArxivHarvester
+from app.services.sources import fetch_from_sources
+from app.services.sources.citations import enrich_citations
+from app.services.sources.selection import select_for_cards
+from app.services.sources.store import upsert_records
 from app.services.card_generator import FireworksCardLLMClient, generate_paper_card
 from app.services.enrichment import embed_text
 from app.services.section_extractor import extract_from_arxiv_id
@@ -92,30 +95,45 @@ async def seed_fixture_cards(session: AsyncSession, fixtures_path: Path | None =
 
 async def harvest_and_generate_cards(
     session: AsyncSession,
-    days_back: int = 7,
+    days_back: int = 3,
     max_pages: int = 1,
     max_cards: int = 15,
 ) -> dict[str, int]:
-    """Harvest recent arXiv papers and generate grounded PaperCards for uncarded papers."""
-    harvester = ArxivHarvester(
-        categories=settings.arxiv_categories,
-        crawl_delay_seconds=settings.arxiv_crawl_delay_seconds,
-    )
-    from_date = date.today() - timedelta(days=days_back)
-    records = await harvester.fetch_records(from_date=from_date, max_pages=max_pages)
-    if records:
-        records = records[:max_cards]
-        await harvester.upsert_papers(session, records)
+    """Harvest every enabled source, then generate grounded PaperCards for the best uncarded papers.
 
-    # Find papers without cards or embeddings
-    uncarded_stmt = (
-        select(Paper)
-        .outerjoin(PaperCard, PaperCard.paper_id == Paper.id)
-        .where(PaperCard.id.is_(None))
-        .order_by(Paper.published_at.desc())
-        .limit(max_cards)
-    )
-    uncarded = (await session.scalars(uncarded_stmt)).all()
+    Card generation is the costly (LLM) step, so ``max_cards`` caps it; metadata for every
+    harvested paper is stored regardless so later runs (and search) can use it.
+    """
+    per_source = await fetch_from_sources(days_back=days_back, max_pages=max_pages)
+    records = [r for recs in per_source.values() for r in recs]
+    if records:
+        await upsert_records(session, records[:5000])
+
+    wanted_ids = [r.arxiv_id for r in select_for_cards(records, limit=max_cards * 3)]
+    uncarded: list[Paper] = []
+    if wanted_ids:
+        rows = (
+            await session.scalars(
+                select(Paper)
+                .outerjoin(PaperCard, PaperCard.paper_id == Paper.id)
+                .where(PaperCard.id.is_(None), Paper.arxiv_id.in_(wanted_ids))
+            )
+        ).all()
+        order = {aid: i for i, aid in enumerate(wanted_ids)}
+        uncarded = sorted(rows, key=lambda p: order.get(p.arxiv_id or "", 1 << 30))[:max_cards]
+    if len(uncarded) < max_cards:
+        # Back-fill from older uncarded papers: community-trending first, then newest
+        taken = {p.id for p in uncarded}
+        backlog = (
+            await session.scalars(
+                select(Paper)
+                .outerjoin(PaperCard, PaperCard.paper_id == Paper.id)
+                .where(PaperCard.id.is_(None))
+                .order_by(Paper.community_upvotes.desc(), Paper.published_at.desc())
+                .limit(max_cards * 2)
+            )
+        ).all()
+        uncarded += [p for p in backlog if p.id not in taken][: max_cards - len(uncarded)]
 
     llm_client = FireworksCardLLMClient() if settings.fireworks_api_key else None
     model_tag = settings.fireworks_llm_model if llm_client else "deterministic-v1"
@@ -168,9 +186,16 @@ async def harvest_and_generate_cards(
         cards_created += 1
 
     await session.commit()
+
+    citations_updated = await enrich_citations(
+        session, limit=400, api_key=settings.semantic_scholar_api_key
+    )
+    stats = {f"harvested_{name}": len(recs) for name, recs in per_source.items()}
     return {
         "harvested": len(records),
+        **stats,
         "cards_created": cards_created,
+        "citations_updated": citations_updated,
     }
 
 

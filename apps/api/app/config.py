@@ -32,7 +32,18 @@ class Settings(BaseSettings):
 
     arxiv_oai_url: str = "https://oaipmh.arxiv.org/oai"
     arxiv_crawl_delay_seconds: float = 3.0
-    arxiv_categories: list[str] = ["cs.AI", "cs.LG", "cs.CL"]
+    arxiv_categories: list[str] = [
+        "cs.AI",
+        "cs.LG",
+        "cs.CL",
+        "cs.CV",
+        "cs.IR",
+        "cs.RO",
+        "cs.NE",
+        "stat.ML",
+    ]
+    ingest_sources: list[str] = ["huggingface", "arxiv"]
+    semantic_scholar_api_key: str | None = None
 
     fireworks_api_key: str | None = None
     fireworks_base_url: str = "https://api.fireworks.ai/inference/v1"

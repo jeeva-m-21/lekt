@@ -137,6 +137,13 @@ class Paper(Base):
     influential_citation_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
+    sources: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{}'")
+    )
+    community_upvotes: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    code_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(768), nullable=True)
     search_tsv: Mapped[str | None] = mapped_column(
         TSVECTOR,

@@ -40,6 +40,7 @@ def score_paper(
     influential_count: int,
     age_days: float,
     mode: str = "balanced",
+    community_upvotes: int = 0,
 ) -> float:
     """Compute hybrid paper score: 0.55 * S_rel + 0.25 * V_impact + 0.20 * R_decay."""
     sem_clamped = max(0.0, min(1.0, float(semantic_sim)))
@@ -49,6 +50,10 @@ def score_paper(
     cit_score = min(1.0, math.log1p(max(0, int(citation_count))) / math.log1p(1000))
     inf_score = min(1.0, math.log1p(max(0, int(influential_count))) / math.log1p(150))
     v_impact = 0.60 * cit_score + 0.40 * inf_score
+    if community_upvotes > 0:
+        # Fresh preprints have no citations yet; Hugging Face upvotes are the early impact signal.
+        upvote_score = min(1.0, math.log1p(int(community_upvotes)) / math.log1p(300))
+        v_impact = max(v_impact, upvote_score)
 
     lam = MODE_LAMBDAS.get(mode, MODE_LAMBDAS["balanced"])
     r_decay = math.exp(-lam * max(0.0, float(age_days)))

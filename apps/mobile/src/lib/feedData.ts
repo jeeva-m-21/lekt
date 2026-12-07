@@ -7,7 +7,7 @@ export const DEFAULT_API_URL =
   process.env.EXPO_PUBLIC_API_URL?.trim() || "https://lekt.onrender.com";
 
 export function getInitialMockFeed(): FeedItem[] {
-  const data = mockFeedData as { items?: FeedItem[] };
+  const data = mockFeedData as unknown as { items?: FeedItem[] };
   return Array.isArray(data?.items) ? data.items : [];
 }
 

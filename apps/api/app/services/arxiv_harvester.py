@@ -6,11 +6,9 @@ from datetime import date, datetime
 from typing import Iterable
 
 import httpx
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import Paper
 
 OAI_NS = "http://www.openarchives.org/OAI/2.0/"
 ARXIV_NS = "http://arxiv.org/OAI/arXiv/"
@@ -54,6 +52,9 @@ class HarvestedPaper:
     doi: str | None = None
     oa_pdf_url: str | None = None
     ar5iv_url: str | None = None
+    source: str = "arxiv"
+    upvotes: int = 0
+    code_url: str | None = None
 
 
 @dataclass(slots=True)
@@ -171,13 +172,17 @@ class ArxivHarvester:
         base_url: str = settings.arxiv_oai_url,
         categories: list[str] | None = None,
         crawl_delay_seconds: float = settings.arxiv_crawl_delay_seconds,
-        set_spec: str = "cs",
+        set_spec: str | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self.base_url = base_url
         self.categories = categories or list(settings.arxiv_categories)
         self.crawl_delay_seconds = crawl_delay_seconds
-        self.set_spec = set_spec
+        # OAI-PMH sets are the archive prefix of each category ("cs.LG" -> "cs", "stat.ML" -> "stat")
+        if set_spec:
+            self.set_specs = [set_spec]
+        else:
+            self.set_specs = list(dict.fromkeys(c.split(".")[0] for c in self.categories)) or ["cs"]
         self._external_client = client
 
     async def fetch_records(
@@ -185,14 +190,10 @@ class ArxivHarvester:
         from_date: date | str | None = None,
         max_pages: int = 10,
     ) -> list[HarvestedPaper]:
-        """Poll arXiv OAI-PMH ListRecords with 3s crawl delay between paginated calls."""
-        params: dict[str, str] = {
-            "verb": "ListRecords",
-            "metadataPrefix": "arXiv",
-            "set": self.set_spec,
-        }
+        """Poll arXiv OAI-PMH ListRecords per set, with a crawl delay between every request."""
+        base_params: dict[str, str] = {"verb": "ListRecords", "metadataPrefix": "arXiv"}
         if from_date is not None:
-            params["from"] = (
+            base_params["from"] = (
                 from_date.isoformat() if isinstance(from_date, date) else from_date
             )
 
@@ -203,28 +204,31 @@ class ArxivHarvester:
         )
 
         try:
-            resumption_token: str | None = None
-            for page in range(max_pages):
-                if page > 0:
-                    await asyncio.sleep(self.crawl_delay_seconds)
+            first_request = True
+            for set_spec in self.set_specs:
+                resumption_token: str | None = None
+                for _page in range(max_pages):
+                    if not first_request:
+                        await asyncio.sleep(self.crawl_delay_seconds)
+                    first_request = False
 
-                query_params = (
-                    {"verb": "ListRecords", "resumptionToken": resumption_token}
-                    if resumption_token
-                    else params
-                )
-                response = await client.get(self.base_url, params=query_params)
-                response.raise_for_status()
+                    query_params = (
+                        {"verb": "ListRecords", "resumptionToken": resumption_token}
+                        if resumption_token
+                        else {**base_params, "set": set_spec}
+                    )
+                    response = await client.get(self.base_url, params=query_params)
+                    response.raise_for_status()
 
-                parsed = parse_oai_pmh_xml(
-                    response.text, target_categories=self.categories
-                )
-                for paper in parsed.records:
-                    deduped[paper.arxiv_id] = paper
+                    parsed = parse_oai_pmh_xml(
+                        response.text, target_categories=self.categories
+                    )
+                    for paper in parsed.records:
+                        deduped[paper.arxiv_id] = paper
 
-                if not parsed.resumption_token:
-                    break
-                resumption_token = parsed.resumption_token
+                    if not parsed.resumption_token:
+                        break
+                    resumption_token = parsed.resumption_token
         finally:
             if close_client:
                 await client.aclose()
@@ -235,41 +239,9 @@ class ArxivHarvester:
         self, session: AsyncSession, records: list[HarvestedPaper]
     ) -> int:
         """Upsert harvested papers into PostgreSQL deduplicated by canonical arxiv_id."""
-        if not records:
-            return 0
+        from app.services.sources.store import upsert_records
 
-        rows = [
-            {
-                "arxiv_id": r.arxiv_id,
-                "doi": r.doi,
-                "title": r.title,
-                "abstract": r.abstract,
-                "authors": r.authors,
-                "categories": r.categories,
-                "published_at": r.published_at,
-                "oa_pdf_url": r.oa_pdf_url,
-                "ar5iv_url": r.ar5iv_url,
-            }
-            for r in records
-        ]
-
-        stmt = pg_insert(Paper).values(rows)
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[Paper.arxiv_id],
-            set_={
-                "title": stmt.excluded.title,
-                "abstract": stmt.excluded.abstract,
-                "authors": stmt.excluded.authors,
-                "categories": stmt.excluded.categories,
-                "doi": stmt.excluded.doi,
-                "published_at": stmt.excluded.published_at,
-                "oa_pdf_url": stmt.excluded.oa_pdf_url,
-                "ar5iv_url": stmt.excluded.ar5iv_url,
-            },
-        )
-        await session.execute(stmt)
-        await session.commit()
-        return len(rows)
+        return await upsert_records(session, records)
 
     async def harvest(
         self,
