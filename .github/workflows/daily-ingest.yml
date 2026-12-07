@@ -96,7 +96,12 @@ jobs:
                           paper.ar5iv_url = result["full_document"]["source_url"]
                           await db.commit()
                           upgraded += 1
-                          print(f"Upgraded {paper.arxiv_id}: {len(result['full_document']['sections'])} sections")
+                          g = result["full_document"].get("grounding", {})
+                          print(
+                              f"Upgraded {paper.arxiv_id}: {len(result['full_document']['sections'])} sections, "
+                              f"{result['verification_status']}, grounding={g.get('score')} "
+                              f"({g.get('checked_claims')} claims, {g.get('attempts')} attempts)"
+                          )
                       except Exception as db_exc:
                           await db.rollback()
                           print(f"DB commit skipped {paper.arxiv_id}: {type(db_exc).__name__}: {db_exc}")
@@ -105,3 +110,12 @@ jobs:
 
           asyncio.run(main())
           PY
+
+      - name: Grounding eval (re-verifies every stored card)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_FALLBACK_TO_MOCK: "false"
+          STANDALONE_DEV_MODE: "false"
+        working-directory: apps/api
+        run: |
+          python -m app.services.grounding_eval | tee -a "$GITHUB_STEP_SUMMARY"

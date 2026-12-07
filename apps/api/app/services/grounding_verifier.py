@@ -21,6 +21,14 @@ class VerificationResult:
     passed: bool
     status: Literal["verified", "repaired", "abstract_only_fallback"]
     ungrounded_claims: list[str] = field(default_factory=list)
+    checked_claims: int = 0
+
+    @property
+    def score(self) -> float:
+        """Share of checked claims (quotes + numbers) that were grounded, 0..1."""
+        if self.checked_claims <= 0:
+            return 0.0 if self.ungrounded_claims else 1.0
+        return max(0.0, 1.0 - len(self.ungrounded_claims) / self.checked_claims)
 
 
 def _normalize_text(text: str) -> str:
@@ -123,8 +131,10 @@ def verify_card(
     lookup = _build_section_lookup(sections)
     ungrounded: list[str] = []
     cited_texts: list[str] = []
+    checked = 0
 
     for layer_name, citation in _iter_card_citations(card):
+        checked += 1
         section_text = _resolve_section_text(citation.section, lookup)
         if section_text is None:
             ungrounded.append(
@@ -152,6 +162,7 @@ def verify_card(
 
     for field_name, text in numeric_fields:
         for token in extract_numeric_tokens(text):
+            checked += 1
             if token in source_tokens:
                 continue
             if token.endswith("%") and f"{token[:-1]} percent" in cited_source_lower:
@@ -176,4 +187,5 @@ def verify_card(
         passed=passed,
         status=status,
         ungrounded_claims=ungrounded,
+        checked_claims=checked,
     )
