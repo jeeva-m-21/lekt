@@ -19,6 +19,7 @@ except ImportError:  # pragma: no cover - exercised when pymupdf is absent
 
 
 AR5IV_HTML_BASE = "https://ar5iv.labs.arxiv.org/html/"
+ARXIV_HTML_BASE = "https://arxiv.org/html/"
 ARXIV_PDF_BASE = "https://arxiv.org/pdf/"
 
 _FIGURE_KEYWORD_WEIGHTS: tuple[tuple[str, float], ...] = (
@@ -343,7 +344,7 @@ async def extract_from_arxiv_id(
     pdf_url: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
-    """Tiered extractor: ar5iv HTML first, optional PyMuPDF PDF second, abstract fallback third."""
+    """Tiered extractor: arxiv.org/html, then ar5iv HTML, optional PyMuPDF PDF second, abstract fallback third."""
     norm_id = normalize_arxiv_id(arxiv_id)
     ar5iv_url = f"{AR5IV_HTML_BASE}{norm_id}"
     resolved_pdf_url = pdf_url or f"{ARXIV_PDF_BASE}{norm_id}.pdf"
@@ -351,19 +352,22 @@ async def extract_from_arxiv_id(
     owns_client = client is None
     http = client or httpx.AsyncClient(timeout=15.0, follow_redirects=True)
     try:
-        try:
-            resp = await http.get(ar5iv_url)
-            if resp.status_code == 200 and resp.text.strip():
-                parsed = parse_ar5iv_html(resp.text, base_url=ar5iv_url)
-                if parsed["sections"]:
-                    return {
-                        "source": "ar5iv",
-                        "sections": parsed["sections"],
-                        "figures": parsed["figures"],
-                        "hero_figure": select_hero_figure(parsed["figures"]),
-                    }
-        except httpx.HTTPError:
-            pass
+        # arxiv.org/html has new papers immediately; ar5iv lags and redirects them to /abs
+        for source, url in (("arxiv_html", f"{ARXIV_HTML_BASE}{norm_id}"), ("ar5iv", ar5iv_url)):
+            try:
+                resp = await http.get(url)
+            except httpx.HTTPError:
+                continue
+            if resp.status_code != 200 or not resp.text.strip():
+                continue
+            parsed = parse_ar5iv_html(resp.text, base_url=str(resp.url) or url)
+            if parsed["sections"]:
+                return {
+                    "source": source,
+                    "sections": parsed["sections"],
+                    "figures": parsed["figures"],
+                    "hero_figure": select_hero_figure(parsed["figures"]),
+                }
 
         if fitz is not None and resolved_pdf_url:
             try:

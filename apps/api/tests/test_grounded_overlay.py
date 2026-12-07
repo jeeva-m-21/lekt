@@ -129,7 +129,7 @@ async def test_full_pipeline_reports_grounding(monkeypatch: pytest.MonkeyPatch) 
     async def fake_llm(title: str, doc: ParsedPaperDocument, feedback: str | None = None) -> dict[str, Any]:
         return _overlay()
 
-    monkeypatch.setattr(fpp, "fetch_and_parse_ar5iv", fake_parse)
+    monkeypatch.setattr(fpp, "fetch_and_parse_paper", fake_parse)
     monkeypatch.setattr(fpp, "generate_overlay_with_fireworks", fake_llm)
     result = await fpp.process_paper_full_pipeline("T", "2501.00001")
 

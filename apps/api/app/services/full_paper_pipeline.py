@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.config import settings
 from app.schemas import PaperCardContent
 from app.services.grounding_verifier import VerificationResult, verify_card
-from app.services.paper_parser import ParsedPaperDocument, fetch_and_parse_ar5iv
+from app.services.paper_parser import ParsedPaperDocument, fetch_and_parse_paper
 
 # 1 first try + up to 2 corrective re-prompts (malformed JSON or ungrounded claims)
 MAX_OVERLAY_ATTEMPTS = 3
@@ -278,7 +278,7 @@ async def process_paper_full_pipeline(
     title: str, arxiv_id: str, fallback_abstract: str = ""
 ) -> dict[str, Any] | None:
     """Run lossless ar5iv parse + Fireworks compact overlay for one genuine paper."""
-    doc = await fetch_and_parse_ar5iv(arxiv_id)
+    doc = await fetch_and_parse_paper(arxiv_id)
     if not doc or not doc.sections:
         return None
 
@@ -299,7 +299,7 @@ async def process_paper_full_pipeline(
     fig_reasons = overlay.get("figure_reasons") or {}
 
     full_document = {
-        "source": "ar5iv",
+        "source": doc.source,
         "source_url": doc.source_url,
         "scope_tags": overlay.get("scope_tags", [])[:4],
         "abstract_compact": overlay.get("abstract_compact") or overlay.get("hook_text", ""),

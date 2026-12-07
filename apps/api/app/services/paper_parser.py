@@ -37,6 +37,16 @@ class ParsedPaperDocument:
     abstract_original: str
     figures: list[ParsedFigure] = field(default_factory=list)
     sections: list[ParsedSection] = field(default_factory=list)
+    source: str = "ar5iv"
+
+
+# Full-text HTML providers, best first. Both serve LaTeXML markup, so one parser handles both.
+# arxiv.org/html has papers from the day they are announced; ar5iv lags by weeks and redirects
+# not-yet-converted papers to the abs page.
+HTML_PROVIDERS: tuple[tuple[str, str], ...] = (
+    ("arxiv_html", "https://arxiv.org/html/{id}"),
+    ("ar5iv", "https://ar5iv.labs.arxiv.org/html/{id}"),
+)
 
 
 def _extract_heading_parts(h_tag: Tag | None, fallback_idx: int) -> tuple[str, str]:
@@ -63,23 +73,41 @@ def _extract_paragraph_text(p_tag: Tag) -> str:
     return _clean_ws(clone.get_text(" ", strip=True))
 
 
+async def fetch_and_parse_paper(
+    arxiv_id: str, timeout: float = 20.0, client: httpx.AsyncClient | None = None
+) -> ParsedPaperDocument | None:
+    """Try each full-text provider in order; return the first lossless parse with sections."""
+    clean_id = arxiv_id.strip()
+    owns_client = client is None
+    http = client or httpx.AsyncClient(follow_redirects=True, timeout=timeout)
+    try:
+        for source, template in HTML_PROVIDERS:
+            try:
+                resp = await http.get(template.format(id=clean_id))
+            except Exception:
+                continue
+            if resp.status_code != 200 or not resp.text.strip():
+                continue
+            doc = parse_latexml_document(resp.text, str(resp.url), clean_id, source)
+            if doc.sections:
+                return doc
+        return None
+    finally:
+        if owns_client:
+            await http.aclose()
+
+
 async def fetch_and_parse_ar5iv(
     arxiv_id: str, timeout: float = 20.0
 ) -> ParsedPaperDocument | None:
-    """Fetch ar5iv HTML for an arXiv ID and extract lossless sections & figures."""
-    clean_id = arxiv_id.strip()
-    url = f"https://ar5iv.labs.arxiv.org/html/{clean_id}"
+    """Backward-compatible name; now walks every full-text provider."""
+    return await fetch_and_parse_paper(arxiv_id, timeout=timeout)
 
-    try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
-            resp = await client.get(url)
-            if resp.status_code != 200 or "ltx_document" not in resp.text:
-                return None
-            final_url = str(resp.url)
-            html = resp.text
-    except Exception:
-        return None
 
+def parse_latexml_document(
+    html: str, final_url: str, clean_id: str, source: str = "ar5iv"
+) -> ParsedPaperDocument:
+    """Parse LaTeXML HTML (arxiv.org/html or ar5iv) into verbatim sections and figures."""
     soup = BeautifulSoup(html, "html.parser")
 
     # 1. Verbatim Abstract
@@ -171,4 +199,5 @@ async def fetch_and_parse_ar5iv(
         abstract_original=abstract_original,
         figures=figures,
         sections=sections,
+        source=source,
     )

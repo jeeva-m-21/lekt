@@ -82,7 +82,7 @@ async def test_extract_from_arxiv_id_ar5iv_and_abstract_fallback() -> None:
     transport = httpx.MockTransport(_handler)
     async with httpx.AsyncClient(transport=transport) as http_client:
         ok = await extract_from_arxiv_id("arXiv:2407.08608v1", client=http_client)
-        assert ok["source"] == "ar5iv"
+        assert ok["source"] == "arxiv_html"  # native arXiv HTML is tried before ar5iv
         assert len(ok["sections"]) == 3
         assert ok["hero_figure"]["id"] == "S1.F1"
 
