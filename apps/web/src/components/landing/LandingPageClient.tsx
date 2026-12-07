@@ -207,7 +207,7 @@ export function LandingPageClient() {
               <span className="bg-[#E5A93C] px-2 py-0.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#121110]">
                 New
               </span>
-              <span>v0.3 · Hugging Face trending, citations &amp; topic search</span>
+              <span>v0.4 · Hugging Face trending, citations &amp; topic search</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
             <h1 className="font-serif text-[clamp(34px,4.5vw,68px)] font-medium leading-[1.06] tracking-[-0.025em] text-[#F4F1EA]">
