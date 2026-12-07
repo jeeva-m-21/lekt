@@ -38,7 +38,7 @@ test("app.json has valid Android config and warm editorial canvas", () => {
   // follows the system theme; warm paper canvas in light, obsidian in dark (matches web)
   assert.equal(appJson.expo.userInterfaceStyle, "automatic");
   assert.equal(appJson.expo.backgroundColor, "#FAF8F4");
-  assert.equal(appJson.expo.splash.backgroundColor, "#FAF8F4");
+  assert.equal(appJson.expo.splash.backgroundColor, "#121110");
   assert.equal(appJson.expo.android.splash.dark.backgroundColor, "#121110");
 });
 

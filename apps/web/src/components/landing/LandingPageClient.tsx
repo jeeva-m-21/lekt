@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api";
+import { LektMark } from "@/components/brand/LektMark";
 import {
   InteractivePaperCard,
   MobileApkPortraitFragment,
@@ -25,10 +26,13 @@ export function LandingPageClient() {
   const [showGlossary, setShowGlossary] = useState<boolean>(true);
   const [measure, setMeasure] = useState<ReadingMeasure>("editorial");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [apiLive, setApiLive] = useState<boolean | null>(null);
 
   // Pre-warm the Render API container while the user reads the landing page
   useEffect(() => {
-    void fetch(`${getApiBaseUrl()}/health`, { mode: "cors" }).catch(() => {});
+    fetch(`${getApiBaseUrl()}/health`, { mode: "cors" })
+      .then((r) => setApiLive(r.ok))
+      .catch(() => setApiLive(false));
   }, []);
 
   useEffect(() => {
@@ -77,41 +81,7 @@ export function LandingPageClient() {
             href="/"
             className="inline-flex items-center gap-2.5 text-[#EDEAE4] transition-opacity hover:opacity-85"
           >
-            <svg
-              width="30"
-              height="30"
-              viewBox="0 0 512 512"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-            >
-              <rect
-                x="8"
-                y="8"
-                width="496"
-                height="496"
-                rx="116"
-                fill="#141311"
-                stroke="#2D2A26"
-                strokeWidth="6"
-              />
-              <path
-                d="M164 112H328L380 164V372C380 387.464 367.464 400 352 400H164C148.536 400 136 387.464 136 372V140C136 124.536 148.536 112 164 112Z"
-                fill="#23201D"
-              />
-              <path
-                d="M148 128H300L356 184V368C356 381.255 345.255 392 332 392H148C134.745 392 124 381.255 124 368V152C124 138.745 134.745 128 148 128Z"
-                fill="#F4F1EA"
-              />
-              <path
-                d="M300 128L356 184H316C307.163 184 300 176.837 300 168V128Z"
-                fill="#D5CFC3"
-              />
-              <rect x="164" y="196" width="24" height="148" rx="12" fill="#1A1917" />
-              <rect x="164" y="320" width="140" height="24" rx="12" fill="#1A1917" />
-              <rect x="208" y="204" width="108" height="24" rx="12" fill="#E5A93C" />
-              <rect x="208" y="252" width="76" height="20" rx="10" fill="#A8A29E" />
-            </svg>
+            <LektMark size={30} />
             <span className="font-serif text-[21px] font-medium tracking-[-0.02em]">
               Lekt
             </span>
@@ -192,7 +162,7 @@ export function LandingPageClient() {
                 rel="noreferrer"
                 onClick={() => setMobileMenuOpen(false)}
               >
-                Android APK v0.1.5
+                Android app
               </a>
             </div>
           </div>
@@ -228,13 +198,25 @@ export function LandingPageClient() {
 
         <div className="relative z-10 mx-auto flex min-h-[calc(100svh-4rem)] w-full max-w-[1440px] flex-col justify-between px-5 py-12 sm:px-8 lg:py-16">
           <div className="my-auto max-w-[640px] pt-6">
+            <a
+              href={APK_RELEASE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="mb-7 inline-flex items-center gap-2.5 border border-[#3A352F] bg-[#1A1816]/80 py-1.5 pl-1.5 pr-3.5 text-[13px] text-[#D6D1C7] transition-colors hover:border-[#5A5148] hover:text-[#F4F1EA]"
+            >
+              <span className="bg-[#E5A93C] px-2 py-0.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#121110]">
+                New
+              </span>
+              <span>v0.3 · Hugging Face trending, citations &amp; topic search</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </a>
             <h1 className="font-serif text-[clamp(34px,4.5vw,68px)] font-medium leading-[1.06] tracking-[-0.025em] text-[#F4F1EA]">
               Read every paper.
               <br />
               Keep the math.
             </h1>
             <p className="mt-6 max-w-[42ch] text-[18px] leading-[1.55] text-[#D6D1C7]">
-              A calm daily arXiv feed with 30-second hooks, Compact or Original section toggles, and 60-second audio briefs.
+              The day&apos;s most important research from arXiv and Hugging Face, distilled into 30-second hooks, full-fidelity papers with intact math, and 60-second audio briefs.
             </p>
             <div className="mt-9 flex flex-wrap items-center gap-4">
               <Link
@@ -257,7 +239,18 @@ export function LandingPageClient() {
           </div>
 
           <div className="flex flex-col justify-between gap-3 pt-8 text-[14px] text-[#A8A29E] sm:flex-row sm:items-center">
-            <span>Daily arXiv cs.AI · cs.LG · cs.CL · stat.ML</span>
+            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="inline-flex items-center gap-1.5" aria-live="polite">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    apiLive === null ? "bg-[#A8A29E] animate-pulse" : apiLive ? "bg-[#7FB77E]" : "bg-[#C9634F]"
+                  }`}
+                />
+                {apiLive === null ? "Connecting" : apiLive ? "Feed live" : "Feed waking up"}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>arXiv · Hugging Face Daily Papers · Semantic Scholar</span>
+            </span>
             <a
               href="#how-it-works"
               className="inline-flex items-center gap-1.5 text-[#D6D1C7] transition-colors hover:text-[#F4F1EA]"
@@ -331,7 +324,7 @@ export function LandingPageClient() {
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           <div className="lg:col-span-4" data-reveal="true" data-delay="0">
             <p className="text-[15px] leading-[1.5] text-[#A8A29E] lg:max-w-[24ch]">
-              Every morning, arXiv preprints pass through a structured extraction pipeline before reaching your feed.
+              Every morning, new preprints and community-trending papers pass through a structured extraction pipeline before reaching your feed.
             </p>
           </div>
 
@@ -351,7 +344,7 @@ export function LandingPageClient() {
                   Ingest daily preprints with intact LaTeX
                 </h3>
                 <p className="mt-2.5 text-[16px] leading-[1.55] text-[#A8A29E]">
-                  Every morning, arXiv cs.AI, cs.LG, cs.CL, and stat.ML source files and figures are parsed without dropping equations.
+                  arXiv across language, learning, vision, robotics, retrieval and more, plus Hugging Face Daily Papers with upvotes and Semantic Scholar citation counts. Source files and figures are parsed without dropping equations.
                 </p>
                 <div className="mt-5">
                   <PipelineStepOneFragment />
@@ -659,7 +652,7 @@ export function LandingPageClient() {
 
           <div className="mt-16 flex flex-col justify-between gap-6 pt-8 md:flex-row md:items-end">
             <p className="max-w-[40ch] text-[20px] leading-[1.45] text-[#57534E]">
-              Start with today&apos;s arXiv feed in your browser, or install the Android APK for offline reading.
+              Start with today&apos;s feed in your browser, or install the Android app for offline reading and audio on the go.
             </p>
             <Link
               href="/feed"
@@ -693,7 +686,7 @@ export function LandingPageClient() {
                 rel="noreferrer"
                 className="block font-serif text-[30px] leading-[1.2] text-[#B45309] hover:underline"
               >
-                Android APK v0.1.5
+                Android app
               </a>
               <a
                 href={GITHUB_REPO_URL}

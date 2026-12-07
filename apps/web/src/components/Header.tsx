@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 import type { FeedSource } from "@/lib/feed";
+import { LektMark } from "@/components/brand/LektMark";
 
 interface HeaderProps {
   feedSource: FeedSource;
@@ -33,25 +34,7 @@ export function Header({ feedSource, totalCount }: HeaderProps) {
     <header className="sticky top-0 z-30 border-b border-borderSubtle bg-canvas/80 backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-[640px] items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-2.5">
-          {/* Lekt Stacked Prism Mark */}
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 32 32"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-label="Lekt"
-            className="shrink-0"
-          >
-            <rect width="32" height="32" rx="8" fill="#11131A" />
-            <path
-              d="M7 8.5C7 7.67157 7.67157 7 8.5 7H23.5C24.3284 7 25 7.67157 25 8.5C25 9.32843 24.3284 10 23.5 10H8.5C7.67157 10 7 9.32843 7 8.5Z"
-              fill="#F59E0B"
-            />
-            <rect x="7" y="13.5" width="14" height="3.2" rx="1.6" fill="#F2F0EB" />
-            <rect x="7" y="20" width="10" height="3.2" rx="1.6" fill="#98A0B0" />
-            <rect x="22.5" y="13.5" width="2.5" height="9.7" rx="1.25" fill="#38BDF8" />
-          </svg>
+          <LektMark size={24} className="shrink-0" />
 
           <span className="font-display text-[19px] font-medium tracking-[-0.02em] text-textPrimary">
             Lekt

@@ -1,14 +1,1 @@
-<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="8" y="8" width="496" height="496" rx="116" fill="#141311" stroke="#2D2A26" stroke-width="6" />
-  <!-- Back folio layer (Original depth) -->
-  <path d="M164 112H328L380 164V372C380 387.464 367.464 400 352 400H164C148.536 400 136 387.464 136 372V140C136 124.536 148.536 112 164 112Z" fill="#23201D" />
-  <!-- Front crisp vellum page -->
-  <path d="M148 128H300L356 184V368C356 381.255 345.255 392 332 392H148C134.745 392 124 381.255 124 368V152C124 138.745 134.745 128 148 128Z" fill="#F4F1EA" />
-  <!-- Folded corner (Delta) -->
-  <path d="M300 128L356 184H316C307.163 184 300 176.837 300 168V128Z" fill="#D5CFC3" />
-  <!-- Editorial L-margin rule + 30s amber focus bar -->
-  <rect x="164" y="196" width="24" height="148" rx="12" fill="#1A1917" />
-  <rect x="164" y="320" width="140" height="24" rx="12" fill="#1A1917" />
-  <rect x="208" y="204" width="108" height="24" rx="12" fill="#E5A93C" />
-  <rect x="208" y="252" width="76" height="20" rx="10" fill="#A8A29E" />
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1024 1024"><defs><radialGradient id="bg" cx="30%" cy="22%" r="95%"><stop offset="0" stop-color="#26231F"/><stop offset="1" stop-color="#0F0E0D"/></radialGradient></defs><rect width="1024" height="1024" rx="232" fill="url(#bg)"/><path d="M332 268h112v372H332z" fill="#F4F1EA"/><path d="M332 640h360a52 52 0 0 1 0 104H332z" fill="#E5A93C"/><circle cx="640" cy="320" r="52" fill="#F4F1EA"/></svg>

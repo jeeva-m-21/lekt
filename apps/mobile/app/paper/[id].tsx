@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Animated,
-  Image,
   Linking,
   Modal,
   NativeScrollEvent,
@@ -14,6 +13,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
@@ -131,13 +131,7 @@ function FigureCard({
   showReason?: boolean;
 }) {
   const [ratio, setRatio] = useState(1.6);
-  useEffect(() => {
-    Image.getSize(
-      fig.url,
-      (w, h) => w > 0 && h > 0 && setRatio(Math.max(0.6, Math.min(3, w / h))),
-      () => {}
-    );
-  }, [fig.url]);
+  const [failed, setFailed] = useState(false);
   return (
     <Pressable
       onPress={() => onOpen(fig)}
@@ -146,7 +140,27 @@ function FigureCard({
     >
       {/* archival frame: figures are drawn for white paper, so keep them on paper in dark mode */}
       <View style={[styles.figureFrame, { backgroundColor: colors.figureFrame }]}>
-        <Image source={{ uri: fig.url }} style={{ width: "100%", aspectRatio: ratio }} resizeMode="contain" />
+        {failed ? (
+          <Text style={[styles.figureCaption, { color: "#57534E", padding: 16, textAlign: "center" }]}>
+            Figure unavailable offline
+          </Text>
+        ) : (
+          // expo-image: renders the SVG figures ar5iv serves (RN Image can't on Android) and disk-caches
+          <Image
+            source={{ uri: fig.url }}
+            style={{ width: "100%", aspectRatio: ratio }}
+            contentFit="contain"
+            cachePolicy="disk"
+            transition={150}
+            recyclingKey={fig.url}
+            onLoad={(e) => {
+              const { width: w, height: h } = e.source;
+              if (w > 0 && h > 0) setRatio(Math.max(0.6, Math.min(3, w / h)));
+            }}
+            onError={() => setFailed(true)}
+            accessibilityIgnoresInvertColors
+          />
+        )}
       </View>
       {fig.caption || fig.label ? (
         <Text style={[styles.figureCaption, { color: colors.textSecondary }]} numberOfLines={4}>
@@ -653,7 +667,7 @@ function PaperReaderScreen({ paperId }: { paperId: string }) {
           >
             {zoomFig ? (
               <View style={{ backgroundColor: "#FAF8F4", borderRadius: 8, padding: 8 }}>
-                <Image source={{ uri: zoomFig.url }} style={styles.zoomImg} resizeMode="contain" />
+                <Image source={{ uri: zoomFig.url }} style={styles.zoomImg} contentFit="contain" cachePolicy="disk" />
               </View>
             ) : null}
           </ScrollView>

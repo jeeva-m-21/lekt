@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { CollectionRecord, FocusQueryRecord } from "../lib/api";
+import { LektMark } from "@/components/brand/LektMark";
 
 export type NavView = "feed" | "queue" | "library";
 
@@ -140,40 +141,7 @@ export function Sidebar({
         {/* Brand Header */}
         <div className="flex items-center justify-between px-2">
           <div className="flex items-center gap-2.5">
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 32 32"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-label="Lekt"
-              className="shrink-0"
-            >
-              <rect
-                x="0.5"
-                y="0.5"
-                width="31"
-                height="31"
-                rx="8"
-                fill="#171614"
-                stroke="#2A2825"
-                strokeWidth="1"
-              />
-              <path
-                d="M8 7.5C8 6.67157 8.67157 6 9.5 6H19L24 11V24.5C24 25.3284 23.3284 26 22.5 26H9.5C8.67157 26 8 25.3284 8 24.5V7.5Z"
-                fill="#FAF8F4"
-              />
-              <path
-                d="M8 7.5C8 6.67157 8.67157 6 9.5 6H10V26H9.5C8.67157 26 8 25.3284 8 24.5V7.5Z"
-                fill="#D6D1C7"
-              />
-              <path
-                d="M19 6L24 11H20C19.4477 11 19 10.5523 19 10V6Z"
-                fill="#D6D1C7"
-              />
-              <rect x="12" y="14" width="9.5" height="2.5" rx="1.25" fill="#E5A93C" />
-              <rect x="12" y="19" width="7" height="2.5" rx="1.25" fill="#292524" />
-            </svg>
+            <LektMark size={22} className="shrink-0" />
             <span className="font-display text-[18px] font-medium tracking-[-0.02em] text-textPrimary">
               Lekt
             </span>
