@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -63,6 +63,41 @@ def _parse_offset(cursor: str | None) -> int:
         return max(0, int(cursor))
     except ValueError:
         return 0
+
+
+def _parse_csv(raw: str | None) -> list[str]:
+    return [part.strip() for part in (raw or "").split(",") if part.strip()]
+
+
+def _matches_categories(categories: list[str], wanted: list[str]) -> bool:
+    return not wanted or any(c in wanted for c in categories)
+
+
+def _search_rank(items: list[FeedItem], q: str) -> list[FeedItem]:
+    """Lexical fallback search (mock / no-DB mode): any query term in title, hook or categories."""
+    terms = set(_WORD_RE.findall(q.lower()))
+    if not terms:
+        return items
+    scored: list[tuple[float, int, FeedItem]] = []
+    for idx, item in enumerate(items):
+        title_tokens = set(_WORD_RE.findall(item.paper.title.lower()))
+        body_tokens = set(
+            _WORD_RE.findall(f"{item.card.hook.text} {' '.join(item.paper.categories)}".lower())
+        )
+        score = 2.0 * len(terms & title_tokens) + len(terms & body_tokens)
+        if score > 0:
+            scored.append((score, idx, item))
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    return [t[2] for t in scored]
+
+
+def _page(items: list[FeedItem], cursor: str | None, limit: int) -> FeedResponse:
+    offset = _parse_offset(cursor)
+    sliced = items[offset : offset + limit]
+    next_offset = offset + len(sliced)
+    return FeedResponse(
+        items=sliced, next_cursor=str(next_offset) if next_offset < len(items) else None
+    )
 
 
 def _age_days_from_iso(published_at: str | date, reference_date: date | None = None) -> float:
@@ -238,7 +273,19 @@ def _serve_mock_feed(
     mode: str,
     seen_ids: str | None = None,
     seed: str | None = None,
+    categories: list[str] | None = None,
+    q: str | None = None,
 ) -> FeedResponse:
+    if categories or (q and q.strip()):
+        items = [
+            i
+            for i in load_mock_feed().items
+            if _matches_categories(list(i.paper.categories), categories or [])
+        ]
+        if q and q.strip():
+            items = _search_rank(items, q)
+        return _page(items, cursor, limit)
+
     query_ctx = get_memory_query(query_id) if query_id is not None else None
     taste_vec = (
         (get_memory_query_taste(query_id) if query_id is not None else None)
@@ -429,9 +476,13 @@ async def get_feed(
     mode: Literal["trending", "balanced", "deep"] = "balanced",
     seen_ids: str | None = None,
     seed: str | None = None,
+    categories: str | None = Query(default=None, description="Comma-separated arXiv categories"),
+    q: str | None = Query(default=None, max_length=200, description="Full-text search"),
     db: AsyncSession | None = Depends(get_db),
 ) -> FeedResponse:
     """Return ranked paper cards for the feed, falling back to mock_cards.json when empty/dev."""
+    wanted_cats = _parse_csv(categories)
+    search = (q or "").strip()
     if db is None:
         return _serve_mock_feed(
             query_id=query_id,
@@ -440,7 +491,31 @@ async def get_feed(
             mode=mode,
             seen_ids=seen_ids,
             seed=seed,
+            categories=wanted_cats,
+            q=search,
         )
+
+    if search:
+        try:
+            ts_query = func.websearch_to_tsquery("english", search)
+            search_stmt = (
+                select(Paper, PaperCard)
+                .join(PaperCard, PaperCard.paper_id == Paper.id)
+                .options(defer(PaperCard.full_document))
+                .where(Paper.search_tsv.op("@@")(ts_query))
+                .order_by(func.ts_rank(Paper.search_tsv, ts_query).desc(), Paper.published_at.desc())
+                .limit(100)
+            )
+            if wanted_cats:
+                search_stmt = search_stmt.where(Paper.categories.overlap(wanted_cats))
+            found = [_row_to_feed_item(p, c) for p, c in (await db.execute(search_stmt)).all()]
+        except (SQLAlchemyError, OSError):
+            if not settings.db_fallback_to_mock:
+                raise
+            return _serve_mock_feed(
+                query_id=None, cursor=cursor, limit=limit, mode=mode, categories=wanted_cats, q=search
+            )
+        return _page(found, cursor, limit)
 
     global _feed_cache_ts, _feed_cache_entries
     offset = _parse_offset(cursor)
@@ -489,6 +564,8 @@ async def get_feed(
                 mode=mode,
                 seen_ids=seen_ids,
                 seed=seed,
+                categories=wanted_cats,
+                q=search,
             )
         raise
 
@@ -500,6 +577,8 @@ async def get_feed(
             mode=mode,
             seen_ids=seen_ids,
             seed=seed,
+            categories=wanted_cats,
+            q=search,
         )
 
     filters = (
@@ -519,6 +598,8 @@ async def get_feed(
             oa_pdf_url=paper_meta.oa_pdf_url,
             filters=filters,
         ):
+            continue
+        if not _matches_categories(list(paper_meta.categories), wanted_cats):
             continue
         items.append(feed_item)
         doc_texts[paper_meta.id] = text
