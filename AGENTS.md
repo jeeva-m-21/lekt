@@ -32,7 +32,7 @@ apps/api/                      FastAPI + SQLAlchemy async + Alembic (Python 3.12
   app/services/grounding_verifier.py   fuzzy quote match + numeric-token check, score
   app/services/grounding_eval.py       offline eval: `python -m app.services.grounding_eval [--json]`
   app/services/ranking.py, taste_updater.py   RRF hybrid ranking, MMR, user taste vectors from save/like/skip
-  alembic/versions/            0001 schema · 0002 full_document · 0003 paper sources/upvotes/FTS
+  alembic/versions/            0001 schema · 0002 full_document · 0003 paper sources/upvotes/FTS · 0004 pending_papers
   tests/                       pytest (asyncio_mode=auto); conftest overrides DB → mock fixtures
 apps/web/                      Next.js 15 App Router, Tailwind, KaTeX
   src/app/page.tsx             landing (src/components/landing/LandingPageClient.tsx)
@@ -71,12 +71,25 @@ cd apps/mobile && npx tsc --noEmit -p .
 
 1. **Harvest** — `fetch_from_sources()` runs every name in `settings.ingest_sources`. One failing
    source is logged and skipped, never fatal.
-2. **Merge-upsert** — `sources/store.py` collapses duplicates by arXiv ID: `sources[]` is a union,
+2. **Admission gate** — `sources/admission.py` decides **before storing** whether a paper deserves a
+   place: `score = 0.5·significance + 0.5·interest`.
+   - *significance* = max(community upvotes/points, OpenAlex track record: max author h-index 75% +
+     citations 25%) — `sources/openalex.py`. OpenAlex merges published papers under the venue DOI, so
+     works are matched by the arXiv DOI **or** an arxiv.org location (don't "fix" this back to DOI-only).
+   - *interest* = max(category affinity, focus-query term match). Affinity = configured scope at 0.5,
+     raised by all readers' saves/likes/expands (last 90 days); skips never create interest.
+   - Outcomes: **admit** (interest > 0, significance ≥ 0.35, score ≥ `admission_threshold` 0.45, or a
+     viral community trend), **reject**, or **defer** — interesting but OpenAlex hasn't indexed it yet
+     (lag 4–8 days > harvest window). Deferred papers wait in `pending_papers` (migration 0004,
+     `sources/pending.py`) and are re-scored every run; expire after 14 days.
+   - The run log prints `[admission]` lines with the reason for each top decision. Set
+     `OPENALEX_API_KEY` (free) for budget beyond the keyless ~1000 calls/day per IP.
+3. **Merge-upsert** — `sources/store.py` collapses duplicates by arXiv ID: `sources[]` is a union,
    `community_upvotes` the max, first non-empty wins for code_url/doi/categories/authors.
-3. **Select** — `sources/selection.py`: upvoted (trending) papers first, then round-robin by primary
-   category, capped by `MAX_CARDS`.
-4. **Basic card** — `generate_paper_card` (deterministic-v1) so the feed always has something.
-5. **Full paper** — `process_paper_full_pipeline(title, arxiv_id)`:
+4. **Select** — `sources/selection.py`: upvoted (trending) papers first, then round-robin by primary
+   category (by admission score within a category), capped by `MAX_CARDS`.
+5. **Basic card** — `generate_paper_card` (deterministic-v1) so the feed always has something.
+6. **Full paper** — `process_paper_full_pipeline(title, arxiv_id)`:
    - full text from `fetch_and_parse_paper`: **arxiv.org/html first** (same-day), **ar5iv** fallback
      (lags weeks; redirects new papers to /abs);
    - Fireworks LLM overlay must return evidence `{section_id, quote}` for the hook and every bullet;
@@ -86,7 +99,7 @@ cd apps/mobile && npx tsc --noEmit -p .
    - up to `MAX_OVERLAY_ATTEMPTS = 3`. Status: `verified` (first try), `repaired` (after a retry),
      `abstract_only_fallback` (= **flagged**, still failing). Never hard-code "verified".
    - `full_document.grounding = {score, checked_claims, ungrounded, attempts, verifier}`.
-6. **Eval** — `python -m app.services.grounding_eval` re-verifies every stored card (doesn't trust
+7. **Eval** — `python -m app.services.grounding_eval` re-verifies every stored card (doesn't trust
    stored status) and writes to the Actions step summary. Pre-gate cards have no citations → 0%; that
    baseline is honest, don't "fix" it by loosening the definition.
 
@@ -143,7 +156,7 @@ Google `sub`) → `302 <redirect_uri>#token=…`. `GET /v1/auth/me` returns the 
 - **Migrations**: add an Alembic revision; Render applies it at boot. Prefer storing new per-card data
   inside the `full_document` JSONB when it doesn't need querying (no migration needed).
 - **Secrets** (names only): `DATABASE_URL`, `FIREWORKS_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `JWT_SECRET`,
-  `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (Render env),
+  `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (Render env), `OPENALEX_API_KEY` (optional, Actions),
   `ANDROID_KEYSTORE_*`, `ANDROID_KEY_*`. Never write values into the repo, logs or MCP args. No
   Fireworks key exists locally — LLM paths are tested with monkeypatched fakes.
 

@@ -1,4 +1,4 @@
-name: Daily Paper Ingest (Hugging Face + arXiv)
+name: Daily Paper Ingest (Hugging Face + Hacker News + arXiv, OpenAlex admission gate)
 
 on:
   schedule:
@@ -26,8 +26,15 @@ jobs:
       - name: Install API dependencies
         run: pip install --no-cache-dir ./apps/api
 
+      - name: Apply database migrations
+        working-directory: apps/api
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: alembic upgrade head
+
       - name: Harvest sources, refresh citations & run full-paper Fireworks pipeline
         env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
           SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}

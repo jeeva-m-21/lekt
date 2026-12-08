@@ -13,7 +13,9 @@ from app.database import async_session_factory
 from app.models import Paper, PaperCard
 from app.schemas import FeedItem
 from app.services.sources import fetch_from_sources
+from app.services.sources.admission import admit_records, load_interest_profile
 from app.services.sources.citations import enrich_citations
+from app.services.sources.pending import load_pending, sync_pending
 from app.services.sources.selection import select_for_cards
 from app.services.sources.store import upsert_records
 from app.services.card_generator import FireworksCardLLMClient, generate_paper_card
@@ -93,6 +95,18 @@ async def seed_fixture_cards(session: AsyncSession, fixtures_path: Path | None =
     return inserted
 
 
+def _log_decisions(decisions: list, show: int = 8) -> None:
+    by = {o: [d for d in decisions if d.outcome == o] for o in ("admit", "defer", "reject")}
+    print(
+        f"[admission] {len(by['admit'])} admitted / {len(by['defer'])} deferred / "
+        f"{len(by['reject'])} rejected of {len(decisions)} unique papers",
+        flush=True,
+    )
+    for sign, outcome in (("+", "admit"), ("~", "defer"), ("-", "reject")):
+        for d in sorted(by[outcome], key=lambda d: -d.score)[:show]:
+            print(f"[admission]  {sign} {d.arxiv_id}  {d.reason}", flush=True)
+
+
 async def harvest_and_generate_cards(
     session: AsyncSession,
     days_back: int = 3,
@@ -106,10 +120,33 @@ async def harvest_and_generate_cards(
     """
     per_source = await fetch_from_sources(days_back=days_back, max_pages=max_pages)
     records = [r for recs in per_source.values() for r in recs]
+
+    # Admission gate: only papers that are significant AND match reader interest get stored.
+    # Deferred papers (significance unknown yet) wait in pending_papers and are re-scored here.
+    scores: dict[str, float] = {}
+    decisions = []
+    expired = 0
+    if settings.admission_enabled and records:
+        pending, expired = await load_pending(session)
+        profile = await load_interest_profile(session, scope=list(settings.arxiv_categories))
+        result = await admit_records(
+            records + pending,
+            profile,
+            threshold=settings.admission_threshold,
+            lookup_cap=settings.admission_lookup_cap,
+            api_key=settings.openalex_api_key,
+        )
+        decisions = result.decisions
+        records = result.admitted
+        scores = {d.arxiv_id: d.score for d in decisions if d.admitted}
+        await sync_pending(
+            session, result.deferred, decided_ids={d.arxiv_id for d in decisions if d.outcome != "defer"}
+        )
+        _log_decisions(decisions)
     if records:
         await upsert_records(session, records[:5000])
 
-    wanted_ids = [r.arxiv_id for r in select_for_cards(records, limit=max_cards * 3)]
+    wanted_ids = [r.arxiv_id for r in select_for_cards(records, limit=max_cards * 3, scores=scores)]
     uncarded: list[Paper] = []
     if wanted_ids:
         rows = (
@@ -192,8 +229,12 @@ async def harvest_and_generate_cards(
     )
     stats = {f"harvested_{name}": len(recs) for name, recs in per_source.items()}
     return {
-        "harvested": len(records),
+        "harvested": sum(len(recs) for recs in per_source.values()),
         **stats,
+        "admitted": sum(d.outcome == "admit" for d in decisions) if decisions else len({r.arxiv_id for r in records}),
+        "deferred": sum(d.outcome == "defer" for d in decisions),
+        "rejected": sum(d.outcome == "reject" for d in decisions),
+        "pending_expired": expired,
         "cards_created": cards_created,
         "citations_updated": citations_updated,
     }

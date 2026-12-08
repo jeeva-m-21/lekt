@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     ]
     ingest_sources: list[str] = ["huggingface", "hackernews", "arxiv"]
     semantic_scholar_api_key: str | None = None
+    # Admission gate (app/services/sources/admission.py): only significant + interesting papers are stored
+    admission_enabled: bool = True
+    admission_threshold: float = 0.45
+    admission_lookup_cap: int = 1500
+    openalex_api_key: str | None = None
 
     fireworks_api_key: str | None = None
     fireworks_base_url: str = "https://api.fireworks.ai/inference/v1"

@@ -354,3 +354,19 @@ class SyncState(Base):
             name="ck_sync_states_platform",
         ),
     )
+
+
+class PendingPaper(Base):
+    """Papers the admission gate deferred until OpenAlex can tell how significant they are."""
+
+    __tablename__ = "pending_papers"
+
+    arxiv_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    record: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    checks: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
