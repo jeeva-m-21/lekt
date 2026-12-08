@@ -249,7 +249,7 @@ export function LandingPageClient() {
                 {apiLive === null ? "Connecting" : apiLive ? "Feed live" : "Feed waking up"}
               </span>
               <span aria-hidden="true">·</span>
-              <span>arXiv · Hugging Face Daily Papers · Semantic Scholar</span>
+              <span>arXiv · Hugging Face Daily Papers · Hacker News · Semantic Scholar</span>
             </span>
             <a
               href="#how-it-works"

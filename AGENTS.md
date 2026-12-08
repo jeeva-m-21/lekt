@@ -92,6 +92,11 @@ cd apps/mobile && npx tsc --noEmit -p .
 
 ## Adding a paper source
 
+Current sources (`settings.ingest_sources`): `huggingface` (Daily Papers, upvotes + code links),
+`hackernews` (arXiv links on HN via the Algolia API, HN points as upvotes, metadata from the arXiv
+Atom API, 7-day lookback), `arxiv` (OAI-PMH, everything in `settings.arxiv_categories`).
+Semantic Scholar is used for citation counts (`sources/citations.py`), not discovery.
+
 A source is a class with `async fetch(days_back: int) -> list[HarvestedPaper]`, living in
 `app/services/sources/<name>.py`:
 

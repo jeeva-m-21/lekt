@@ -42,7 +42,7 @@ class Settings(BaseSettings):
         "cs.NE",
         "stat.ML",
     ]
-    ingest_sources: list[str] = ["huggingface", "arxiv"]
+    ingest_sources: list[str] = ["huggingface", "hackernews", "arxiv"]
     semantic_scholar_api_key: str | None = None
 
     fireworks_api_key: str | None = None
