@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { CollectionRecord, FocusQueryRecord } from "../lib/api";
 import { LektMark } from "@/components/brand/LektMark";
+import { AccountButton } from "@/components/AccountButton";
 
 export type NavView = "feed" | "queue" | "library";
 
@@ -440,6 +441,8 @@ export function Sidebar({
 
       {/* Bottom Session Progress + Theme */}
       <div className="space-y-3 border-t border-borderSubtle pt-3.5">
+        <AccountButton />
+
         <div className="px-2.5">
           <div className="flex items-center justify-between font-mono text-[10.5px] text-textMuted">
             <span>Session</span>

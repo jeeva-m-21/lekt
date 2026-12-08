@@ -1,4 +1,5 @@
 import type { FeedItem, InteractionType } from "@lekt/shared";
+import { authHeaders } from "./auth";
 
 const DEFAULT_API_URL = "http://127.0.0.1:8001";
 const DEVICE_ID_STORAGE_KEY = "lekt-device-id";
@@ -74,7 +75,7 @@ export async function sendInteraction(
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${getApiBaseUrl()}/v1/interactions/batch`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       signal: controller.signal,
       body: JSON.stringify({
         device_id: getDeviceId(),
@@ -104,6 +105,7 @@ export async function fetchCollections(): Promise<CollectionRecord[] | null> {
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${getApiBaseUrl()}/v1/collections`, {
       method: "GET",
+      headers: authHeaders(),
       signal: controller.signal,
       cache: "no-store",
     });
@@ -151,7 +153,7 @@ export async function savePaperToCollection(
       `${getApiBaseUrl()}/v1/collections/${encodeURIComponent(collectionId)}/items`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         signal: controller.signal,
         body: JSON.stringify({
           paper_id: paperId,
@@ -184,6 +186,7 @@ export async function fetchQueries(): Promise<FocusQueryRecord[] | null> {
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${getApiBaseUrl()}/v1/queries`, {
       method: "GET",
+      headers: authHeaders(),
       signal: controller.signal,
       cache: "no-store",
     });
@@ -214,7 +217,7 @@ export async function createQuery(
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${getApiBaseUrl()}/v1/queries`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       signal: controller.signal,
       body: JSON.stringify({
         title: payload.title,
@@ -405,6 +408,7 @@ export async function fetchSyncDelta(
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${getApiBaseUrl()}/v1/sync/delta?${search.toString()}`, {
       method: "GET",
+      headers: authHeaders(),
       signal: controller.signal,
       cache: "no-store",
     });

@@ -16,6 +16,19 @@ class Settings(BaseSettings):
     standalone_dev_mode: bool = False
     db_fallback_to_mock: bool = True
     jwt_secret: str | None = None
+    # Signed-out requests act as the shared anonymous user; a token that IS sent must be valid.
+    allow_anonymous: bool = True
+    # Google OAuth (authorization-code flow handled by the API, see app/routers/auth.py)
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    public_api_url: str = "https://lekt.onrender.com"
+    session_ttl_days: int = 30
+    auth_redirect_allowlist: list[str] = [
+        "https://lekt.jeeva.website/auth/callback",
+        "http://localhost:3000/auth/callback",
+        "http://localhost:3005/auth/callback",
+        "lekt://auth",
+    ]
     cors_origins: list[str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",

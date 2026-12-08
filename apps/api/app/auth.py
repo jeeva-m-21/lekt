@@ -104,11 +104,15 @@ async def get_current_user_id(
       ``X-User-Id`` or ``Authorization: Bearer ...`` headers and falls back to
       ``DEFAULT_DEV_USER_ID``.
     - When ``settings.jwt_secret`` is configured, validates an HS256 JWT and
-      extracts its ``sub`` UUID claim, returning 401 on missing/invalid tokens.
+      extracts its ``sub`` UUID claim, returning 401 on invalid tokens. A missing token
+      maps to ``DEFAULT_DEV_USER_ID`` while ``settings.allow_anonymous`` is on (signing in is
+      optional), else 401.
     """
     if settings.jwt_secret:
         token = _extract_bearer_token(authorization)
         if not token:
+            if settings.allow_anonymous:
+                return DEFAULT_DEV_USER_ID
             raise _unauthorized("Missing bearer token")
         try:
             payload = decode_hs256_jwt(token, settings.jwt_secret)

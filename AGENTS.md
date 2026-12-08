@@ -109,6 +109,26 @@ A source is a class with `async fetch(days_back: int) -> list[HarvestedPaper]`, 
 - Register it in `sources/__init__.py::fetch_from_sources`, add the name to `settings.ingest_sources`
   in `app/config.py`, document it in the module docstring there and in the landing copy if public.
 
+## Auth (Google sign-in)
+
+`app/routers/auth.py` runs the OAuth authorization-code flow **on the API** and mints a Lekt session
+JWT (HS256, `JWT_SECRET`, 30 days). Clients never hold a Google secret:
+`GET /v1/auth/google/start?redirect_uri=<allow-listed>` → Google → `/v1/auth/google/callback`
+(code exchange, iss/aud/exp/nonce/email_verified checks, user upsert by email, id = uuid5 of the
+Google `sub`) → `302 <redirect_uri>#token=…`. `GET /v1/auth/me` returns the session user.
+
+- Signing in is optional: no token → shared anonymous user (`allow_anonymous`); a token that is
+  sent must be valid (401 otherwise). `X-User-Id` is only honoured when `JWT_SECRET` is unset (dev).
+- Redirect targets must be in `settings.auth_redirect_allowlist` (web `/auth/callback` prod + local,
+  `lekt://auth` for Android).
+- Web: `src/lib/auth.ts` (localStorage `lekt-session`, `authHeaders()` on user-scoped calls),
+  `src/app/auth/callback/page.tsx`, `src/components/AccountButton.tsx` in the sidebar.
+- The SSE `/v1/sync/stream` can't send headers, so it is still anonymous; `/v1/sync/delta` is authed.
+- Google Cloud OAuth client (type "Web application") authorised redirect URI:
+  `https://lekt.onrender.com/v1/auth/google/callback` (+ `http://127.0.0.1:8001/...` for local).
+- Don't use `pkill -f <pattern>` from a shell whose own command line contains the pattern: it
+  kills itself (exit 144). Kill by PID.
+
 ## Deploying
 
 - **Push**: the shell exports `GH_TOKEN`, `GITHUB_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN` that **cannot
@@ -122,7 +142,8 @@ A source is a class with `async fetch(days_back: int) -> list[HarvestedPaper]`, 
   installed app in place. `apps/mobile/android/` is local prebuild output — never commit it.
 - **Migrations**: add an Alembic revision; Render applies it at boot. Prefer storing new per-card data
   inside the `full_document` JSONB when it doesn't need querying (no migration needed).
-- **Secrets** (names only): `DATABASE_URL`, `FIREWORKS_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`,
+- **Secrets** (names only): `DATABASE_URL`, `FIREWORKS_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `JWT_SECRET`,
+  `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (Render env),
   `ANDROID_KEYSTORE_*`, `ANDROID_KEY_*`. Never write values into the repo, logs or MCP args. No
   Fireworks key exists locally — LLM paths are tested with monkeypatched fakes.
 

@@ -56,6 +56,7 @@ async def test_auth_strict_jwt_mode(
 ) -> None:
     secret = "super-secret-test-key"
     monkeypatch.setattr(settings, "jwt_secret", secret)
+    monkeypatch.setattr(settings, "allow_anonymous", False)
 
     # Missing token -> 401
     no_auth = await client.get("/v1/sync/delta")
