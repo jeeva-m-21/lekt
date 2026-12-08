@@ -144,11 +144,10 @@ Google `sub`) → `302 <redirect_uri>#token=…`. `GET /v1/auth/me` returns the 
 
 ## Deploying
 
-- **Push**: the shell exports `GH_TOKEN`, `GITHUB_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN` that **cannot
-  push** (403). Use the keyring login:
-  `unset GH_TOKEN GITHUB_TOKEN GITHUB_PERSONAL_ACCESS_TOKEN && git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin master`
-  (same `unset` before any `gh` command). Pushing to `master` redeploys Render + Vercel.
-  The repo is **public**: pushing = publishing. Get the owner's explicit OK first.
+- **Push**: the owner's fine-grained token is in `GH_TOKEN` (env); push through the gh helper so it
+  is never printed: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin master`.
+  Pushing to `master` redeploys Render + Vercel. The repo is **public**: pushing = publishing. Get the
+  owner's explicit OK first.
 - **Android APK**: not built on push. Bump `expo.version` + `android.versionCode` in
   `apps/mobile/app.json`, push, then `gh workflow run android-apk.yml --ref master -f release_tag=vX.Y.Z`
   (or push a `v*` tag). ~20 min; release signing key lives in CI secrets, so the APK updates the
