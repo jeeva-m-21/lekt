@@ -1,0 +1,57 @@
+name: Post-deploy smoke test
+
+# After a push to master, Render and Vercel redeploy on their own. This waits until the API reports
+# the pushed commit (Render's RENDER_GIT_COMMIT via /health), then checks the live system end to end.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-smoke
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  API: https://lekt.onrender.com
+  WEB: https://lekt.jeeva.website
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Wait for the API to run this commit
+        run: |
+          for i in $(seq 1 60); do
+            v=$(curl -fsS --max-time 60 "$API/health" | jq -r .version || true)
+            echo "attempt $i: live version=${v:-unreachable}"
+            [ "$v" = "$GITHUB_SHA" ] && exit 0
+            sleep 20
+          done
+          echo "::error::API never reported $GITHUB_SHA"; exit 1
+      - name: Database is reachable
+        run: curl -fsS --max-time 30 "$API/health/ready" | tee ready.json
+      - name: Feed returns papers
+        run: |
+          n=$(curl -fsS --max-time 30 "$API/v1/feed?limit=3" | jq '.items | length')
+          echo "feed items: $n"; [ "$n" -gt 0 ]
+      - name: Web is up
+        run: |
+          for path in / /feed /auth/callback; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$WEB$path")
+            echo "$path -> $code"; [ "$code" = 200 ]
+          done
+      - name: Latency summary
+        if: always()
+        run: |
+          {
+            echo "### Live deploy: \`${GITHUB_SHA::7}\`"
+            echo "| endpoint | status | time |"
+            echo "| :-- | :-- | :-- |"
+            for url in "$API/health" "$API/health/ready" "$API/v1/feed?limit=10" "$API/v1/stats" "$WEB/"; do
+              curl -s -o /dev/null -w "| \`${url#https://}\` | %{http_code} | %{time_total}s |\n" --max-time 60 "$url"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"

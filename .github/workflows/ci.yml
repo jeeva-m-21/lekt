@@ -86,3 +86,18 @@ jobs:
       - run: pnpm --filter @lekt/shared build
       - run: pnpm --filter @lekt/mobile typecheck
       - run: pnpm --filter @lekt/mobile test
+
+  docker:
+    name: API · container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image Render deploys
+        run: docker build -t lekt-api:ci apps/api
+      - name: Image imports the app and serves /health
+        run: |
+          docker run -d --name api -e STANDALONE_DEV_MODE=true -p 8001:8001 \
+            --entrypoint uvicorn lekt-api:ci app.main:app --host 0.0.0.0 --port 8001
+          for i in $(seq 1 30); do curl -fsS localhost:8001/health && exit 0; sleep 1; done
+          docker logs api; exit 1

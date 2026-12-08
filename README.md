@@ -4,6 +4,8 @@
   <p><strong>A daily research-paper feed whose AI summaries are checked against the paper before you see them.</strong></p>
   <p>
     <a href="https://github.com/jeeva-m-21/lekt/actions/workflows/ci.yml"><img src="https://github.com/jeeva-m-21/lekt/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/jeeva-m-21/lekt/actions/workflows/codeql.yml"><img src="https://github.com/jeeva-m-21/lekt/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" /></a>
+    <a href="https://github.com/jeeva-m-21/lekt/actions/workflows/deploy-smoke.yml"><img src="https://github.com/jeeva-m-21/lekt/actions/workflows/deploy-smoke.yml/badge.svg" alt="Live smoke test" /></a>
     <a href="https://github.com/jeeva-m-21/lekt/actions/workflows/daily-ingest.yml"><img src="https://github.com/jeeva-m-21/lekt/actions/workflows/daily-ingest.yml/badge.svg" alt="Daily ingest" /></a>
     <a href="https://github.com/jeeva-m-21/lekt/releases/latest"><img src="https://img.shields.io/github/v/release/jeeva-m-21/lekt?label=android" alt="Android release" /></a>
   </p>
@@ -129,41 +131,34 @@ Android app reads from SQLite first.
 | Alembic migrations up → down → up on a fresh pgvector Postgres | [`ci.yml`](.github/workflows/ci.yml) | every push / PR |
 | Web typecheck + production build | [`ci.yml`](.github/workflows/ci.yml) | every push / PR |
 | Mobile typecheck + tests | [`apps/mobile/tests`](apps/mobile/tests) | every push / PR |
+| API container builds and serves `/health` (the image Render runs) | [`ci.yml`](.github/workflows/ci.yml) | every push / PR |
+| CodeQL static analysis (Python, TypeScript, workflows) | [`codeql.yml`](.github/workflows/codeql.yml) | every push / PR + weekly |
+| **Post-deploy smoke test**: waits until the live API reports the pushed commit, then checks DB readiness, the feed and the web pages, and records latency | [`deploy-smoke.yml`](.github/workflows/deploy-smoke.yml) | every push to `master` |
+| Dependency updates (pip, pnpm, Actions, Docker), grouped weekly | [`dependabot.yml`](.github/dependabot.yml) | weekly |
 | Grounding eval of every stored card | [`daily-ingest.yml`](.github/workflows/daily-ingest.yml) step summary | daily |
+
+Health probes: `GET /health` (liveness, reports the deployed commit) and `GET /health/ready`
+(readiness, runs `SELECT 1` and reports DB latency; 503 if the database is down).
 
 The codebase is developed test-first; see [`AGENTS.md`](AGENTS.md) for conventions and the
 pitfalls already paid for.
 
 ## Quick start
 
-Prerequisites: Node 22+, pnpm 9, Python 3.12+, Docker.
+Prerequisites: Node 22+, Python 3.12+, Docker. `make help` lists every task.
 
 ```bash
-# 1. Postgres + pgvector on :55432
-docker compose up -d
-
-# 2. API on :8001
-cd apps/api
-python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-export DATABASE_URL="postgresql+asyncpg://lekt:lekt_dev_password@localhost:55432/lekt"
-.venv/bin/alembic upgrade head
-.venv/bin/uvicorn app.main:app --port 8001 --reload
-
-# 3. Web on :3000 (from the repo root)
-pnpm install
-pnpm --filter @lekt/shared build
-NEXT_PUBLIC_API_URL=http://127.0.0.1:8001 pnpm --filter @lekt/web dev
+make setup        # API virtualenv + JS workspace
+make db           # Postgres + pgvector on :55432
+make migrate      # Alembic → head
+make api          # FastAPI on :8001   (or `make api-docker` for the production image)
+make web          # Next.js on :3000 against the local API
+make check        # API + mobile tests, shared/web/mobile typechecks
 ```
 
-Without a `FIREWORKS_API_KEY` the ingest falls back to deterministic cards, and the LLM paths are exercised
-with fakes in tests. Google sign-in needs `JWT_SECRET`, `GOOGLE_CLIENT_ID` and
-`GOOGLE_CLIENT_SECRET`.
-
-```bash
-cd apps/api && .venv/bin/python -m pytest -q        # API tests
-pnpm --filter @lekt/web typecheck                   # web
-pnpm --filter @lekt/mobile typecheck && pnpm --filter @lekt/mobile test   # mobile
-```
+Without a `FIREWORKS_API_KEY` the ingest falls back to deterministic cards, and the LLM paths are
+exercised with fakes in tests. Google sign-in needs `JWT_SECRET`, `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET`. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Deployment
 

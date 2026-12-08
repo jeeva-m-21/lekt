@@ -18,9 +18,25 @@ services:
       timeout: 5s
       retries: 5
 
+  # Full backend: `docker compose up --build api` (migrations run at container start)
+  api:
+    build: ./apps/api
+    container_name: lekt-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://lekt:lekt_dev_password@postgres:5432/lekt
+      CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
+    ports:
+      - "8001:8001"
+    profiles: ["api"]
+
+  # Not used by the app yet; start with `docker compose --profile extras up`
   redis:
     image: redis:7-alpine
     container_name: lekt-redis
+    profiles: ["extras"]
     restart: unless-stopped
     ports:
       - "6379:6379"
@@ -35,6 +51,7 @@ services:
   minio:
     image: quay.io/minio/minio:latest
     container_name: lekt-minio
+    profiles: ["extras"]
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:

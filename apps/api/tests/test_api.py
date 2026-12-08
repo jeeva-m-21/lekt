@@ -11,7 +11,7 @@ from app.schemas import FeedResponse
 async def test_health_ok(client: AsyncClient) -> None:
     resp = await client.get("/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "service": "lekt-api"}
+    assert resp.json()["status"] == "ok"
 
 
 async def test_cors_allows_localhost_3000(client: AsyncClient) -> None:

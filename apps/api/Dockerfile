@@ -13,4 +13,8 @@ RUN mkdir -p /app/audio_cache
 
 EXPOSE 8001
 
+# Liveness probe for docker compose / orchestrators (no curl in slim images)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"8001\")}/health', timeout=4)" || exit 1
+
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8001}"]

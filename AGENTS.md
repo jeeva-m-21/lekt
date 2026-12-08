@@ -16,6 +16,8 @@ Android app.
 | API (FastAPI) | https://lekt.onrender.com (`/docs` for OpenAPI) | Render free tier, auto on push to `master`; runs `alembic upgrade head` at boot |
 | Android (Expo SDK 52) | GitHub Releases `lekt-vX.Y.Z.apk` | `android-apk.yml`, **manual** (see Deploy) |
 | CI | `.github/workflows/ci.yml` | every push/PR: API tests + migrations up/down/up on pgvector, web typecheck + build, mobile typecheck + tests |
+| Post-deploy smoke | `.github/workflows/deploy-smoke.yml` | push to master: waits for `/health` version == pushed SHA (Render `RENDER_GIT_COMMIT`), checks `/health/ready`, feed, web |
+| Security | `codeql.yml`, `.github/dependabot.yml` | CodeQL on push/PR + weekly; grouped Dependabot PRs (Expo/RN ignored — upgrade with `npx expo install --fix`) |
 | Daily ingest | `.github/workflows/daily-ingest.yml` | GitHub Actions cron 06:00 UTC + manual dispatch |
 | DB | Supabase Postgres + pgvector (prod), Docker `pgvector:pg16` on `:55432` (local) | Alembic migrations |
 
@@ -50,11 +52,15 @@ packages/shared/               Zod schemas + TS types shared by web and mobile (
 
 ## Commands
 
+`make help` wraps the common ones (`make setup|db|migrate|api|api-docker|web|test|typecheck|check`).
+
 ```bash
 # API
 cd apps/api && .venv/bin/python -m pytest -q            # whole suite, ~1s, no network
 docker compose up -d                                     # local Postgres on :55432 (from repo root)
 cd apps/api && CORS_ORIGINS='["http://localhost:3005"]' .venv/bin/uvicorn app.main:app --port 8001
+docker compose --profile api up --build api               # production image locally (redis/minio: --profile extras, unused)
+# Probes: GET /health (liveness + deployed commit), GET /health/ready (SELECT 1, 503 when DB down)
 #   apps/api/.env points DATABASE_URL at the local Docker DB. Web dev uses http://127.0.0.1:8001.
 
 # Web
