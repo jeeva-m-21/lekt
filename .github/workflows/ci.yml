@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API · tests + migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: lekt
+          POSTGRES_PASSWORD: lekt_ci
+          POSTGRES_DB: lekt
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lekt"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/pyproject.toml
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Unit + API tests (no network)
+        run: python -m pytest -q
+      - name: Migrations apply cleanly to a fresh database
+        env:
+          DATABASE_URL: postgresql+asyncpg://lekt:lekt_ci@localhost:5432/lekt
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+
+  web:
+    name: Web · typecheck + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @lekt/shared build
+      - run: pnpm --filter @lekt/web typecheck
+      - name: Production build
+        env:
+          NEXT_PUBLIC_API_URL: https://lekt.onrender.com
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: pnpm --filter @lekt/web build
+
+  mobile:
+    name: Mobile · typecheck + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @lekt/shared build
+      - run: pnpm --filter @lekt/mobile typecheck
+      - run: pnpm --filter @lekt/mobile test

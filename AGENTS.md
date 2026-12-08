@@ -15,6 +15,7 @@ Android app.
 | Web (Next.js 15) | https://lekt.jeeva.website | Vercel, auto on push to `master` |
 | API (FastAPI) | https://lekt.onrender.com (`/docs` for OpenAPI) | Render free tier, auto on push to `master`; runs `alembic upgrade head` at boot |
 | Android (Expo SDK 52) | GitHub Releases `lekt-vX.Y.Z.apk` | `android-apk.yml`, **manual** (see Deploy) |
+| CI | `.github/workflows/ci.yml` | every push/PR: API tests + migrations up/down/up on pgvector, web typecheck + build, mobile typecheck + tests |
 | Daily ingest | `.github/workflows/daily-ingest.yml` | GitHub Actions cron 06:00 UTC + manual dispatch |
 | DB | Supabase Postgres + pgvector (prod), Docker `pgvector:pg16` on `:55432` (local) | Alembic migrations |
 
