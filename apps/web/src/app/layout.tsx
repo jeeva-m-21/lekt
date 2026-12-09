@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Newsreader, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 
@@ -40,6 +42,8 @@ export default function RootLayout({
     >
       <body className="font-sans antialiased bg-canvas text-textPrimary selection:bg-accentSignal/20 selection:text-textPrimary">
         {children}
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

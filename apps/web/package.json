@@ -11,6 +11,9 @@
   },
   "dependencies": {
     "@lekt/shared": "workspace:*",
+    "@sentry/nextjs": "^11.25.0",
+    "@vercel/analytics": "^2.0.1",
+    "@vercel/speed-insights": "^2.1.1",
     "katex": "^0.19.1",
     "lucide-react": "^0.468.0",
     "next": "^15.1.0",
