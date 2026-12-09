@@ -2,778 +2,610 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
-import { getApiBaseUrl } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { ArrowRight, ArrowUpRight, Github, Menu, Minus, Plus, X } from "lucide-react";
+import { fetchStats, getApiBaseUrl } from "@/lib/api";
 import { LektMark } from "@/components/brand/LektMark";
 import {
   InteractivePaperCard,
-  MobileApkPortraitFragment,
-  PipelineStepOneFragment,
-  PipelineStepThreeFragment,
-  PipelineStepTwoFragment,
-  ReaderPortraitFragment,
   type DisclosureMode,
   type PmrcTab,
-  type ReadingMeasure,
 } from "@/components/landing/InteractivePaperDemo";
 
 const APK_RELEASE_URL = "https://github.com/jeeva-m-21/lekt/releases/latest";
 const GITHUB_REPO_URL = "https://github.com/jeeva-m-21/lekt";
 
+/* Palette: paper ground, obsidian ink, amber highlighter. Muted ink is
+   #706A62 (≥ 4.6:1 on both paper tones, same token as the app). */
+const INK = "text-[#121110]";
+const INK_2 = "text-[#3D3934]";
+const MUTED = "text-[#706A62]";
+const LINE = "border-[#D9D2C4]";
+
+/* ---------- small building blocks ---------- */
+
+/** Amber highlighter swipe behind a few words of a heading. */
+function Mark({ children }: { children: React.ReactNode }) {
+  return (
+    <mark className="bg-transparent bg-[linear-gradient(transparent_12%,rgba(229,169,60,0.55)_12%,rgba(229,169,60,0.55)_92%,transparent_92%)] px-[0.08em] text-inherit [box-decoration-break:clone] [-webkit-box-decoration-break:clone]">
+      {children}
+    </mark>
+  );
+}
+
+/** Hairline box with small corner ticks. */
+function Frame({
+  children,
+  className = "",
+  id,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  id?: string;
+}) {
+  const tick = "pointer-events-none absolute h-2 w-2 border-[#121110]";
+  return (
+    <div id={id} className={`relative border ${LINE} ${className}`}>
+      <span aria-hidden className={`${tick} -left-px -top-px border-l border-t`} />
+      <span aria-hidden className={`${tick} -right-px -top-px border-r border-t`} />
+      <span aria-hidden className={`${tick} -bottom-px -left-px border-b border-l`} />
+      <span aria-hidden className={`${tick} -bottom-px -right-px border-b border-r`} />
+      {children}
+    </div>
+  );
+}
+
+function Kbd({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
+  return (
+    <kbd
+      className={`ml-1 inline-flex h-5 min-w-5 [@media(pointer:coarse)]:hidden items-center justify-center border px-1 font-mono text-[11px] font-medium ${
+        dark ? "border-[#4A4540] text-[#D6D1C7]" : "border-[#CFC7B8] text-[#706A62]"
+      }`}
+    >
+      {children}
+    </kbd>
+  );
+}
+
+function PrimaryButton({ href, children, kbd }: { href: string; children: string; kbd: string }) {
+  return (
+    <Link
+      href={href}
+      className="inline-flex h-11 items-center gap-2 bg-[#121110] px-4 text-[14.5px] font-semibold text-[#F4F1EA] shadow-[0_1px_0_#000] transition-colors hover:bg-[#2A2724] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B45309]"
+    >
+      {children}
+      <Kbd dark>{kbd}</Kbd>
+    </Link>
+  );
+}
+
+function SecondaryButton({ href, children, kbd }: { href: string; children: string; kbd: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className={`inline-flex h-11 items-center gap-2 border ${LINE} bg-[#FAF8F4] px-4 text-[14.5px] font-medium ${INK} transition-colors hover:border-[#121110] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B45309]`}
+    >
+      {children}
+      <Kbd>{kbd}</Kbd>
+    </a>
+  );
+}
+
+function SectionHeading({
+  eyebrow,
+  title,
+  lead,
+}: {
+  eyebrow: string;
+  title: React.ReactNode;
+  lead?: React.ReactNode;
+}) {
+  return (
+    <div className="max-w-[680px]">
+      <p className={`font-mono text-[12px] uppercase tracking-[0.12em] ${MUTED}`}>{eyebrow}</p>
+      <h2 className={`mt-3 font-sans text-[clamp(30px,3.4vw,44px)] font-semibold leading-[1.1] tracking-[-0.03em] ${INK}`}>
+        {title}
+      </h2>
+      {lead && <p className={`mt-4 text-[17px] leading-[1.6] ${INK_2}`}>{lead}</p>}
+    </div>
+  );
+}
+
+/* ---------- content ---------- */
+
+const PRINCIPLES = [
+  {
+    label: "30-second hook",
+    title: "Decide in one sentence",
+    body: "Every paper opens with a single plain-English line about what changed. You know in a breath whether it's worth your attention.",
+  },
+  {
+    label: "Same shape, every time",
+    title: "Nothing to hunt for",
+    body: "Problem, Method, Results, Caveats, in that order, on every card. Learn the layout once and stop searching each paper for the point.",
+  },
+  {
+    label: "Depth on demand",
+    title: "Short first, full text one tap away",
+    body: "The compact version is the default. The original wording, with the math intact, opens only when you ask for it.",
+  },
+  {
+    label: "Time cost up front",
+    title: "Know what you're signing up for",
+    body: "Each card shows the real read time from the paper's length and how long its audio brief runs. Pick what fits the next five minutes.",
+  },
+  {
+    label: "Listen instead",
+    title: "When reading feels like too much",
+    body: "Each card has a short spoken brief. Play it on a walk, then decide whether the paper earns a proper read.",
+  },
+  {
+    label: "Park it for later",
+    title: "Lose the forty open tabs",
+    body: "Save to your queue in one tap and come back when you have focus. The Android app keeps your queue offline.",
+  },
+];
+
+const PIPELINE = [
+  { step: "01", title: "Harvest", body: "arXiv, Hugging Face Daily Papers and Hacker News, every morning." },
+  { step: "02", title: "Admit", body: "Keep papers that are significant and match what readers care about." },
+  { step: "03", title: "Parse", body: "Full text from the paper's LaTeX, with equations kept as math." },
+  { step: "04", title: "Write the card", body: "An LLM drafts the hook and the four sections, quoting its evidence." },
+  { step: "05", title: "Check it", body: "Every quote and number is matched against the paper text." },
+];
+
+const WHY_ROWS: Array<[string, string]> = [
+  ["Fast triage", "One sentence per paper, so a morning's research fits in a coffee break."],
+  ["Predictable layout", "Four fixed sections on every card. No new structure to decode each time."],
+  ["Checked against the paper", "Claims that can't be found in the paper text are sent back and rewritten, or the card falls back to the abstract."],
+  ["Math kept intact", "Equations come from the LaTeX source and render as real math, not mangled PDF text."],
+  ["Real time estimates", "Read time comes from the paper's word count; no made-up numbers."],
+  ["Web and Android", "Read in the browser, or install the Android app for offline reading and audio."],
+];
+
+const FAQ: Array<{ q: string; a: React.ReactNode }> = [
+  {
+    q: "What does ADHD-friendly mean here?",
+    a: "Lekt is designed around the things that make papers hard to start and easy to abandon: walls of text, no idea how long something will take, and losing your place. Every paper gets a one-sentence hook, the same four sections, an honest time estimate, an audio option and a save-for-later queue. It's a reading tool, not a medical one, and it works the same for anyone short on attention.",
+  },
+  {
+    q: "Where do the papers come from?",
+    a: "Every morning Lekt pulls new papers from arXiv, trending papers from Hugging Face Daily Papers and arXiv links discussed on Hacker News. An admission step keeps the ones with a strong track record or community signal that match what readers follow.",
+  },
+  {
+    q: "Can I trust the summaries?",
+    a: "Each card must quote the paper for its hook and every point, and every number has to appear in the text it cites. Cards that fail are re-written, and if they still fail the card falls back to the paper's own abstract. The original paper is always one tap away.",
+  },
+  {
+    q: "Do I need an account?",
+    a: "No. You can read the feed straight away. Signing in with Google keeps your saves, likes and focus streams across devices.",
+  },
+  {
+    q: "Is there an iPhone app?",
+    a: "Not yet. There's an Android app (APK on GitHub Releases) and the web app works on any phone browser.",
+  },
+];
+
+/* ---------- page ---------- */
+
 export function LandingPageClient() {
-  const [disclosure, setDisclosure] = useState<DisclosureMode>("original");
-  const [activeTab, setActiveTab] = useState<PmrcTab>("method");
-  const [showGlossary, setShowGlossary] = useState<boolean>(true);
-  const [measure, setMeasure] = useState<ReadingMeasure>("editorial");
+  const router = useRouter();
+  const [disclosure, setDisclosure] = useState<DisclosureMode>("compact");
+  const [activeTab, setActiveTab] = useState<PmrcTab>("problem");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [apiLive, setApiLive] = useState<boolean | null>(null);
+  const [paperCount, setPaperCount] = useState<number | null>(null);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  // Pre-warm the Render API container while the user reads the landing page
+  // Wakes the free-tier API while the visitor reads, and gives the hero a real count.
   useEffect(() => {
-    fetch(`${getApiBaseUrl()}/health`, { mode: "cors" })
-      .then((r) => setApiLive(r.ok))
-      .catch(() => setApiLive(false));
+    fetch(`${getApiBaseUrl()}/health`, { mode: "cors" }).catch(() => undefined);
+    fetchStats().then((s) => s && setPaperCount(s.total_papers));
   }, []);
 
+  // Keyboard shortcuts shown on the buttons: F opens the feed, A the Android app.
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      const k = e.key.toLowerCase();
+      if (k === "f") router.push("/feed");
+      else if (k === "a") window.open(APK_RELEASE_URL, "_blank", "noopener");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
 
-    const nodes = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-reveal]")
-    );
-
-    if (prefersReduced || typeof IntersectionObserver === "undefined") {
-      nodes.forEach((el) => {
-        el.style.opacity = "1";
-        el.style.transform = "translateY(0)";
-      });
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const target = entry.target as HTMLElement;
-            const delay = target.dataset.delay ?? "0";
-            target.style.transitionDelay = `${delay}ms`;
-            target.style.opacity = "1";
-            target.style.transform = "translateY(0)";
-            observer.unobserve(target);
-          }
-        });
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
-    );
-
-    nodes.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, []);
+  const navLinks = [
+    { href: "#why", label: "Why Lekt" },
+    { href: "#try", label: "Try a card" },
+    { href: "#how", label: "How it works" },
+    { href: "#faq", label: "FAQ" },
+  ];
 
   return (
-    <div className="min-h-[100svh] bg-[#121110] text-[#EDEAE4] selection:bg-[#E5A93C]/25 selection:text-[#EDEAE4]">
-      {/* Top Navigation */}
-      <header className="fixed inset-x-0 top-0 z-40 bg-[#121110]/95">
-        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between px-5 sm:px-8">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2.5 text-[#EDEAE4] transition-opacity hover:opacity-85"
-          >
-            <LektMark size={30} />
-            <span className="font-serif text-[21px] font-medium tracking-[-0.02em]">
-              Lekt
-            </span>
-          </Link>
+    <div className={`min-h-[100svh] bg-[#EFEBE3] ${INK} selection:bg-[#E5A93C]/40`}>
+      {/* Faint grid on the page ground */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-0 opacity-[0.35] [background-image:linear-gradient(#DDD6C9_1px,transparent_1px),linear-gradient(90deg,#DDD6C9_1px,transparent_1px)] [background-size:32px_32px]"
+      />
 
-          <nav
-            aria-label="Primary"
-            className="hidden items-center gap-7 text-[15px] text-[#D6D1C7] md:flex"
-          >
+      {/* NAV */}
+      <header className={`sticky top-0 z-40 border-b ${LINE} bg-[#F4F1EA]/90 backdrop-blur`}>
+        <div className="mx-auto flex h-14 max-w-[1120px] items-center justify-between px-5">
+          <Link href="/" className="inline-flex items-center gap-2">
+            <span className="inline-flex h-7 w-7 items-center justify-center bg-[#121110]">
+              <LektMark size={20} />
+            </span>
+            <span className="font-display text-[20px] font-medium tracking-[-0.02em]">Lekt</span>
+          </Link>
+          <nav aria-label="Primary" className={`hidden items-center gap-6 text-[14px] ${INK_2} md:flex`}>
+            {navLinks.map((l) => (
+              <a key={l.href} href={l.href} className="transition-colors hover:text-[#121110]">
+                {l.label}
+              </a>
+            ))}
+          </nav>
+          <div className="hidden items-center gap-2 md:flex">
             <a
-              href="#how-it-works"
-              className="transition-colors hover:text-[#EDEAE4]"
-            >
-              How it works
-            </a>
-            <a
-              href="#showcase"
-              className="transition-colors hover:text-[#EDEAE4]"
-            >
-              Reader
-            </a>
-            <a
-              href="#features"
-              className="transition-colors hover:text-[#EDEAE4]"
-            >
-              Controls
-            </a>
-            <a
-              href={APK_RELEASE_URL}
+              href={GITHUB_REPO_URL}
               target="_blank"
               rel="noreferrer"
-              className="transition-colors hover:text-[#EDEAE4]"
+              aria-label="Source on GitHub"
+              className={`inline-flex h-9 w-9 items-center justify-center border ${LINE} bg-[#FAF8F4] hover:border-[#121110]`}
             >
-              Android APK
+              <Github className="h-4 w-4" />
             </a>
             <Link
               href="/feed"
-              className="inline-flex h-10 items-center gap-2 bg-[#D9A74A] px-5 text-[14px] font-semibold text-[#121110] transition-colors duration-150 hover:bg-[#E5B862] active:scale-[0.98]"
+              className="inline-flex h-9 items-center gap-1.5 bg-[#121110] px-3.5 text-[13.5px] font-semibold text-[#F4F1EA] hover:bg-[#2A2724]"
             >
-              <span>Open Live Feed</span>
-              <ArrowRight className="h-4 w-4" />
+              Open the feed
+              <Kbd dark>F</Kbd>
             </Link>
-          </nav>
-
-          <div className="flex items-center gap-2 md:hidden">
-            <Link
-              href="/feed"
-              className="inline-flex h-9 items-center bg-[#D9A74A] px-3.5 text-[13.5px] font-semibold text-[#121110]"
-            >
-              Open Feed
-            </Link>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-              className="inline-flex h-9 w-9 items-center justify-center bg-[#1A1917] text-[#EDEAE4]"
-            >
-              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
+            className={`inline-flex h-11 w-11 items-center justify-center border ${LINE} bg-[#FAF8F4] md:hidden`}
+          >
+            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </div>
-
         {mobileMenuOpen && (
-          <div className="bg-[#1A1917] px-5 py-4 md:hidden">
-            <div className="flex flex-col gap-3 text-[16px] text-[#EDEAE4]">
-              <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>
-                How it works
-              </a>
-              <a href="#showcase" onClick={() => setMobileMenuOpen(false)}>
-                Reader
-              </a>
-              <a href="#features" onClick={() => setMobileMenuOpen(false)}>
-                Controls
-              </a>
+          <div className={`border-t ${LINE} bg-[#FAF8F4] px-5 py-3 md:hidden`}>
+            {navLinks.map((l) => (
               <a
-                href={APK_RELEASE_URL}
-                target="_blank"
-                rel="noreferrer"
+                key={l.href}
+                href={l.href}
                 onClick={() => setMobileMenuOpen(false)}
+                className="block py-2.5 text-[16px]"
               >
-                Android app
+                {l.label}
               </a>
-            </div>
+            ))}
+            <Link href="/feed" className="mt-2 flex h-11 items-center justify-center bg-[#121110] font-semibold text-[#F4F1EA]">
+              Open the feed
+            </Link>
           </div>
         )}
       </header>
 
-      {/* HERO — Editorial reading room with smooth obsidian vignette */}
-      <section className="relative flex min-h-[100svh] items-center overflow-hidden pt-16">
-        <img
-          src="/editorial/library-desk-reading-room-mitchell-building.jpg"
-          width={1920}
-          height={1475}
-          alt="Archival photograph of researchers reading at a long wooden library desk"
-          className="lekt-hero-drift absolute inset-0 h-full w-full object-cover object-right opacity-65 brightness-[0.82] contrast-[1.08] sepia-[0.18]"
-        />
-        {/* Smooth directional & vertical obsidian scrim (no hard seam) */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(ellipse 85% 95% at 72% 45%, rgba(18,17,16,0.25) 0%, rgba(18,17,16,0.78) 54%, rgba(18,17,16,0.96) 100%)", // taste-skill-ignore
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-44"
-          style={{
-            background:
-              "linear-gradient(to top, rgba(18,17,16,0.96) 0%, rgba(18,17,16,0.55) 45%, rgba(18,17,16,0) 100%)", // taste-skill-ignore
-          }}
-        />
-
-        <div className="relative z-10 mx-auto flex min-h-[calc(100svh-4rem)] w-full max-w-[1440px] flex-col justify-between px-5 py-12 sm:px-8 lg:py-16">
-          <div className="my-auto max-w-[640px] pt-6">
-            <a
-              href={APK_RELEASE_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="mb-7 inline-flex items-center gap-2.5 border border-[#3A352F] bg-[#1A1816]/80 py-1.5 pl-1.5 pr-3.5 text-[13px] text-[#D6D1C7] transition-colors hover:border-[#5A5148] hover:text-[#F4F1EA]"
-            >
-              <span className="bg-[#E5A93C] px-2 py-0.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#121110]">
-                New
+      <main className="relative mx-auto max-w-[1120px] px-5">
+        {/* HERO */}
+        <section className="pt-10 sm:pt-14">
+          <Frame className="bg-[#FAF8F4]">
+            <div className={`flex flex-wrap items-center justify-center gap-x-5 gap-y-1 border-b ${LINE} px-4 py-3 text-[13.5px] ${MUTED}`}>
+              {paperCount !== null && (
+                <>
+                  <span>
+                    <strong className={`font-semibold ${INK}`}>{paperCount.toLocaleString()}</strong> papers in the feed
+                  </span>
+                  <span aria-hidden>·</span>
+                </>
+              )}
+              <span>
+                <strong className={`font-semibold ${INK}`}>1,300+</strong> papers screened each morning
               </span>
-              <span>v0.4 · Hugging Face trending, citations &amp; topic search</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </a>
-            <h1 className="font-serif text-[clamp(34px,4.5vw,68px)] font-medium leading-[1.06] tracking-[-0.025em] text-[#F4F1EA]">
-              Read every paper.
-              <br />
-              Keep the math.
-            </h1>
-            <p className="mt-6 max-w-[42ch] text-[18px] leading-[1.55] text-[#D6D1C7]">
-              The day&apos;s most important research from arXiv and Hugging Face, distilled into 30-second hooks, full-fidelity papers with intact math, and 60-second audio briefs.
-            </p>
-            <div className="mt-9 flex flex-wrap items-center gap-4">
-              <Link
-                href="/feed"
-                className="inline-flex h-12 items-center gap-2.5 bg-[#D9A74A] px-7 text-[15px] font-semibold text-[#121110] transition-colors duration-150 hover:bg-[#E5B862] active:scale-[0.98]"
-              >
-                <span>Open Live Feed</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <a
-                href={APK_RELEASE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex h-12 items-center gap-1.5 bg-[#221F1C]/90 px-6 text-[15px] font-medium text-[#F4F1EA] transition-colors hover:bg-[#2D2925]"
-              >
-                <span>Download Android APK</span>
-                <ArrowUpRight className="h-4 w-4" />
-              </a>
+              <span aria-hidden>·</span>
+              <span>
+                Every card <strong className={`font-semibold ${INK}`}>checked against the paper</strong>
+              </span>
             </div>
-          </div>
 
-          <div className="flex flex-col justify-between gap-3 pt-8 text-[14px] text-[#A8A29E] sm:flex-row sm:items-center">
-            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="inline-flex items-center gap-1.5" aria-live="polite">
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    apiLive === null ? "bg-[#A8A29E] animate-pulse" : apiLive ? "bg-[#7FB77E]" : "bg-[#C9634F]"
-                  }`}
+            <div className="px-5 pb-14 pt-14 text-center sm:px-10 sm:pt-20">
+              <p className={`inline-flex items-center gap-2 border ${LINE} bg-[#F4F1EA] px-3 py-1 font-mono text-[12px] uppercase tracking-[0.1em] ${INK_2}`}>
+                <span className="h-1.5 w-1.5 bg-[#E5A93C]" />
+                An ADHD-friendly research feed
+              </p>
+              <h1 className="mx-auto mt-7 max-w-[860px] font-sans text-[clamp(40px,6.6vw,80px)] font-semibold leading-[1.02] tracking-[-0.045em]">
+                Research papers, <Mark>sized for your attention.</Mark>
+              </h1>
+              <p className={`mx-auto mt-7 max-w-[620px] text-[18px] leading-[1.6] ${INK_2}`}>
+                Lekt turns each day&apos;s most important AI papers into a one-sentence hook, four predictable
+                sections and a short audio brief. Decide fast, go deep only when you want to, and never face a
+                wall of text first.
+              </p>
+              <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+                <PrimaryButton href="/feed" kbd="F">
+                  Open today&apos;s feed
+                </PrimaryButton>
+                <SecondaryButton href={APK_RELEASE_URL} kbd="A">
+                  Get the Android app
+                </SecondaryButton>
+              </div>
+              <p className={`mt-4 text-[13.5px] ${MUTED}`}>Free. No account needed to start reading.</p>
+            </div>
+
+            <div className={`grid grid-cols-2 border-t ${LINE} sm:grid-cols-4`}>
+              {[
+                ["arXiv", "new preprints"],
+                ["Hugging Face", "daily papers"],
+                ["Hacker News", "discussed papers"],
+                ["OpenAlex", "track record"],
+              ].map(([name, note], i) => (
+                <div
+                  key={name}
+                  className={`px-4 py-5 text-center ${i % 2 === 0 ? `border-r ${LINE}` : ""} ${i < 2 ? `border-b ${LINE} sm:border-b-0` : ""} ${i === 1 ? `sm:border-r` : ""}`}
+                >
+                  <p className={`font-display text-[20px] ${INK}`}>{name}</p>
+                  <p className={`mt-0.5 font-mono text-[11.5px] uppercase tracking-[0.08em] ${MUTED}`}>{note}</p>
+                </div>
+              ))}
+            </div>
+          </Frame>
+        </section>
+
+        {/* WHY: ADHD-friendly principles */}
+        <section id="why" className="scroll-mt-20 pt-28">
+          <SectionHeading
+            eyebrow="Built for attention that wanders"
+            title={
+              <>
+                <Mark>One idea at a time.</Mark> Then the next.
+              </>
+            }
+            lead="Papers are written for reviewers, not for a tired brain at 9 a.m. Lekt removes the parts that make starting hard: the wall of text, the unknown time cost and the hunt for the actual result."
+          />
+          <Frame className="mt-10 bg-[#FAF8F4]">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
+              {PRINCIPLES.map((p, i) => (
+                <div
+                  key={p.title}
+                  className={`border-[#D9D2C4] p-6 sm:p-7 ${i > 0 ? "border-t" : ""} ${i === 1 ? "md:border-t-0" : ""} ${
+                    i === 2 ? "lg:border-t-0" : ""
+                  } ${i % 2 === 0 ? "md:border-r lg:border-r-0" : ""} ${i % 3 !== 2 ? "lg:border-r" : ""}`}
+                >
+                  <p className="font-mono text-[11.5px] uppercase tracking-[0.1em] text-[#8A5A12]">{p.label}</p>
+                  <h3 className="mt-3 text-[19px] font-semibold leading-[1.3] tracking-[-0.01em]">{p.title}</h3>
+                  <p className={`mt-2.5 text-[15px] leading-[1.6] ${INK_2}`}>{p.body}</p>
+                </div>
+              ))}
+            </div>
+          </Frame>
+        </section>
+
+        {/* TRY: interactive card */}
+        <section id="try" className="scroll-mt-20 pt-28">
+          <SectionHeading
+            eyebrow="Try it"
+            title={
+              <>
+                A whole paper, in <Mark>four short answers.</Mark>
+              </>
+            }
+            lead="Tap through the four sections on the card, then switch between Compact and the paper's own words in Original."
+          />
+          <Frame className="mt-10 bg-[#FAF8F4]">
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px]">
+              <div className="flex items-center justify-center bg-[#121110] p-5 sm:p-10">
+                <InteractivePaperCard
+                  disclosure={disclosure}
+                  activeTab={activeTab}
+                  showGlossary
+                  measure="editorial"
+                  onSelectTab={setActiveTab}
+                  onToggleDisclosure={setDisclosure}
                 />
-                {apiLive === null ? "Connecting" : apiLive ? "Feed live" : "Feed waking up"}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>arXiv · Hugging Face Daily Papers · Hacker News · Semantic Scholar</span>
-            </span>
-            <a
-              href="#how-it-works"
-              className="inline-flex items-center gap-1.5 text-[#D6D1C7] transition-colors hover:text-[#F4F1EA]"
-            >
-              <span>See how Lekt works</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </a>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 1: intro — Title, note, facts row */}
-      <section className="mx-auto max-w-[1440px] px-5 py-28 sm:px-8 lg:py-36">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-end">
-          <div className="lg:col-span-6" data-reveal="true" data-delay="0">
-            <h2 className="font-serif text-[clamp(40px,4.8vw,72px)] font-normal leading-[1.06] tracking-[-0.025em] text-[#EDEAE4]">
-              Built for deep focus.
-            </h2>
-          </div>
-          <div
-            className="lg:col-span-3 lg:col-start-10"
-            data-reveal="true"
-            data-delay="80"
-          >
-            <p className="max-w-[28ch] text-[16px] leading-[1.55] text-[#D6D1C7]">
-              Research papers were typeset for print, not triage. Lekt separates the 30-second decision from the 45-minute read without stripping equations.
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-20 grid grid-cols-2 gap-x-6 gap-y-10 lg:mt-28 lg:grid-cols-4">
-          {[
-            {
-              value: "30 sec",
-              note: "Hook before you commit to the full paper",
-            },
-            {
-              value: "4 layers",
-              note: "Problem, Method, Results, and Caveats",
-            },
-            {
-              value: "60 sec",
-              note: "Spoken audio brief for every ingested paper",
-            },
-            {
-              value: "2 modes",
-              note: "Compact synthesis or Original verbatim math",
-            },
-          ].map((fact, idx) => (
-            <div
-              key={fact.value}
-              data-reveal="true"
-              data-delay={String(idx * 70)}
-            >
-              <p className="font-serif text-[clamp(28px,3vw,44px)] font-normal leading-[1.1] tracking-[-0.02em] text-[#EDEAE4]">
-                {fact.value}
-              </p>
-              <p className="mt-2.5 max-w-[24ch] text-[14.5px] leading-[1.45] text-[#A8A29E]">
-                {fact.note}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* SECTION 2: how-it-works — Call and response column on 42% axis */}
-      <section
-        id="how-it-works"
-        className="mx-auto max-w-[1440px] px-5 py-24 sm:px-8 lg:py-32"
-      >
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-4" data-reveal="true" data-delay="0">
-            <p className="text-[15px] leading-[1.5] text-[#A8A29E] lg:max-w-[24ch]">
-              Every morning, new preprints and community-trending papers pass through a structured extraction pipeline before reaching your feed.
-            </p>
-          </div>
-
-          <div className="lg:col-span-7 lg:col-start-6">
-            <h2
-              data-reveal="true"
-              data-delay="60"
-              className="font-serif text-[clamp(30px,3vw,44px)] font-normal leading-[1.15] tracking-[-0.02em] text-[#EDEAE4]"
-            >
-              From raw LaTeX to calm reading.
-            </h2>
-
-            <div className="mt-16 space-y-16">
-              {/* Stage 1 */}
-              <div data-reveal="true" data-delay="80" className="max-w-[640px]">
-                <h3 className="font-serif text-[26px] font-normal leading-[1.2] text-[#EDEAE4]">
-                  Ingest daily preprints with intact LaTeX
-                </h3>
-                <p className="mt-2.5 text-[16px] leading-[1.55] text-[#A8A29E]">
-                  arXiv across language, learning, vision, robotics, retrieval and more, plus Hugging Face Daily Papers with upvotes and Semantic Scholar citation counts. Source files and figures are parsed without dropping equations.
-                </p>
-                <div className="mt-5">
-                  <PipelineStepOneFragment />
-                </div>
               </div>
-
-              {/* Stage 2 */}
-              <div data-reveal="true" data-delay="80" className="max-w-[640px]">
-                <h3 className="font-serif text-[26px] font-normal leading-[1.2] text-[#EDEAE4]">
-                  Layer each paper into PMRC + Glossary
-                </h3>
-                <p className="mt-2.5 text-[16px] leading-[1.55] text-[#A8A29E]">
-                  Problem, Method, Results, and Caveats pair a 2-line Compact scan with verbatim Original math and inline term notes.
-                </p>
-                <div className="mt-5">
-                  <PipelineStepTwoFragment />
+              <div className={`flex flex-col justify-between gap-6 border-t ${LINE} p-6 lg:border-l lg:border-t-0`}>
+                <div>
+                  <p className={`font-mono text-[11.5px] uppercase tracking-[0.1em] ${MUTED}`}>What you&apos;re looking at</p>
+                  <ul className={`mt-4 space-y-3.5 text-[14.5px] leading-[1.55] ${INK_2}`}>
+                    <li>
+                      <strong className={INK}>Compact</strong> is a two-line answer you can take in at a glance.
+                    </li>
+                    <li>
+                      <strong className={INK}>Original</strong> shows the paper&apos;s own wording and math.
+                    </li>
+                    <li>
+                      Underlined terms open a short definition, so you don&apos;t leave the page to look them up.
+                    </li>
+                  </ul>
                 </div>
-              </div>
-
-              {/* Stage 3 */}
-              <div data-reveal="true" data-delay="80" className="max-w-[640px]">
-                <h3 className="font-serif text-[26px] font-normal leading-[1.2] text-[#EDEAE4]">
-                  Rank semantically and listen in 60 seconds
-                </h3>
-                <p className="mt-2.5 text-[16px] leading-[1.55] text-[#A8A29E]">
-                  pgvector embeddings surface fresh papers matched to your reading history while dual-voice audio briefs stream on demand.
-                </p>
-                <div className="mt-5">
-                  <PipelineStepThreeFragment />
-                </div>
+                <Link href="/feed" className="inline-flex items-center gap-1.5 text-[14.5px] font-semibold text-[#8A5A12] hover:underline">
+                  Read real papers in the feed <ArrowRight className="h-4 w-4" />
+                </Link>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </Frame>
+        </section>
 
-      {/* SECTION 3: showcase — Portrait on its own ground (full-bleed chapters) */}
-      <section id="showcase" className="w-full">
-        {/* Chapter 1 */}
-        <div className="relative flex min-h-[96svh] w-full flex-col justify-between bg-[#171614] px-5 py-10 sm:px-8">
-          <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col justify-between">
-            <h2
-              data-reveal="true"
-              data-delay="0"
-              className="font-serif text-[clamp(28px,2.6vw,38px)] font-normal leading-[1.15] tracking-[-0.02em] text-[#EDEAE4]"
-            >
-              The Single Paper Reader
-            </h2>
-
-            <div
-              data-reveal="true"
-              data-delay="90"
-              className="mx-auto my-10 aspect-[3/4] w-full max-w-[460px] overflow-hidden"
-            >
-              <ReaderPortraitFragment />
-            </div>
-
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <p className="max-w-[34ch] text-[17px] leading-[1.5] text-[#D6D1C7]">
-                Distraction-free typography with adjustable measure, keyboard navigation, and live scroll progress.
-              </p>
-              <Link
-                href="/feed"
-                className="inline-flex items-center gap-2 text-[16px] font-medium text-[#E5A93C] hover:underline"
-              >
-                <span>Open a paper</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* Chapter 2 — Archival Manuscript */}
-        <div className="relative flex min-h-[96svh] w-full flex-col justify-between bg-[#1F1B17] px-5 py-10 sm:px-8">
-          <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col justify-between">
-            <h3
-              data-reveal="true"
-              data-delay="0"
-              className="font-serif text-[clamp(28px,2.6vw,38px)] font-normal leading-[1.15] tracking-[-0.02em] text-[#EDEAE4]"
-            >
-              Marginalia that answers back
-            </h3>
-
-            <div
-              data-reveal="true"
-              data-delay="90"
-              className="mx-auto my-10 aspect-[3/4] w-full max-w-[460px] overflow-hidden"
-            >
-              <img
-                src="/editorial/isaac-newton-alchemical-manuscript-page-aq17-2.jpg"
-                width={1920}
-                height={2880}
-                loading="lazy"
-                alt="Isaac Newton handwritten manuscript page with marginal annotations"
-                className="h-full w-full object-cover"
-              />
-            </div>
-
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <p className="max-w-[34ch] text-[17px] leading-[1.5] text-[#D6D1C7]">
-                First-use technical terms underline quietly so you can check a definition without leaving the paragraph.
-              </p>
-              <Link
-                href="/feed"
-                className="inline-flex items-center gap-2 text-[16px] font-medium text-[#E5A93C] hover:underline"
-              >
-                <span>Explore the feed</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* Chapter 3 — Android APK */}
-        <div className="relative flex min-h-[96svh] w-full flex-col justify-between bg-[#142321] px-5 py-10 sm:px-8">
-          <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col justify-between">
-            <h3
-              data-reveal="true"
-              data-delay="0"
-              className="font-serif text-[clamp(28px,2.6vw,38px)] font-normal leading-[1.15] tracking-[-0.02em] text-[#EDEAE4]"
-            >
-              In your pocket, offline
-            </h3>
-
-            <div
-              data-reveal="true"
-              data-delay="90"
-              className="mx-auto my-10 aspect-[3/4] w-full max-w-[460px] overflow-hidden"
-            >
-              <MobileApkPortraitFragment />
-            </div>
-
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <p className="max-w-[34ch] text-[17px] leading-[1.5] text-[#D6D1C7]">
-                Cache your daily reading queue and 60-second audio briefs on Android for flights and commutes.
-              </p>
-              <a
-                href={APK_RELEASE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 text-[16px] font-medium text-[#2DD4BF] hover:underline"
-              >
-                <span>Download Latest APK</span>
-                <ArrowUpRight className="h-4 w-4" />
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 4: features — Fixed output, live controls (the one live thing) */}
-      <section
-        id="features"
-        className="mx-auto max-w-[1440px] px-5 py-20 sm:px-8 lg:py-0"
-      >
-        <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
-          {/* Left sticky live output */}
-          <div className="lg:col-span-6">
-            <div className="flex items-center justify-center bg-[#161513] p-5 sm:p-10 lg:sticky lg:top-16 lg:h-[calc(100svh-4rem)]">
-              <InteractivePaperCard
-                disclosure={disclosure}
-                activeTab={activeTab}
-                showGlossary={showGlossary}
-                measure={measure}
-                onSelectTab={setActiveTab}
-                onToggleDisclosure={setDisclosure}
-              />
-            </div>
-          </div>
-
-          {/* Right scrollable controls */}
-          <div className="lg:col-span-5 lg:col-start-8 lg:py-24">
-            <h2
-              data-reveal="true"
-              data-delay="0"
-              className="font-serif text-[clamp(34px,3.2vw,44px)] font-normal leading-[1.12] tracking-[-0.02em] text-[#EDEAE4]"
-            >
-              Shape the page to your attention.
-            </h2>
-
-            <div className="mt-16 space-y-24 lg:space-y-32">
-              {/* Control 1: Compact vs Original */}
-              <div data-reveal="true" data-delay="60" className="max-w-[44ch]">
-                <h3 className="font-serif text-[28px] font-normal leading-[1.2] text-[#EDEAE4]">
-                  Switch depth per section
-                </h3>
-                <p className="mt-3 text-[17px] leading-[1.55] text-[#D6D1C7]">
-                  Skim the Compact synthesis when triaging 20 papers, then flip to Original to inspect the exact theorem and notation.
-                </p>
-                <div className="mt-5 inline-flex bg-[#1A1917] p-1">
-                  {(["compact", "original"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setDisclosure(mode)}
-                      className={`h-11 px-5 text-[14.5px] font-medium capitalize transition-colors ${
-                        disclosure === mode
-                          ? "bg-[#E5A93C] text-[#121110]"
-                          : "text-[#D6D1C7] hover:text-[#EDEAE4]"
-                      }`}
-                    >
-                      {mode}
-                    </button>
-                  ))}
-                </div>
+        {/* HOW: pipeline */}
+        <section id="how" className="scroll-mt-20 pt-28">
+          <SectionHeading
+            eyebrow="How it works"
+            title={
+              <>
+                Done <Mark>before you wake up.</Mark>
+              </>
+            }
+            lead="A pipeline runs every morning so the feed is ready when you are. The checking step is the important one: a card only gets through if its claims can be found in the paper."
+          />
+          <div className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:gap-0">
+            {PIPELINE.map((s, i) => (
+              <div key={s.step} className={`relative flex ${i < PIPELINE.length - 1 ? "lg:pr-6" : ""}`}>
+                <Frame className={`w-full p-5 ${i === 4 ? "bg-[#121110] text-[#F4F1EA]" : "bg-[#FAF8F4]"}`}>
+                  <p className={`font-mono text-[11.5px] ${i === 4 ? "text-[#E5A93C]" : MUTED}`}>{s.step}</p>
+                  <h3 className="mt-2 text-[17px] font-semibold">{s.title}</h3>
+                  <p className={`mt-1.5 text-[14px] leading-[1.55] ${i === 4 ? "text-[#D6D1C7]" : INK_2}`}>{s.body}</p>
+                </Frame>
+                {i < PIPELINE.length - 1 && (
+                  <ArrowRight aria-hidden className="absolute right-0.5 top-1/2 hidden h-4 w-4 -translate-y-1/2 text-[#706A62] lg:block" />
+                )}
               </div>
+            ))}
+          </div>
+          <p className={`mt-4 flex items-start gap-2 font-mono text-[12.5px] leading-[1.6] ${MUTED} lg:justify-end`}>
+            <span aria-hidden className="text-[#8A5A12]">↺</span>
+            <span>A claim that isn&apos;t in the paper sends the card back to step 04 (up to 3 tries); if it still fails, the card falls back to the abstract.</span>
+          </p>
+        </section>
 
-              {/* Control 2: PMRC Tabs */}
-              <div data-reveal="true" data-delay="60" className="max-w-[44ch]">
-                <h3 className="font-serif text-[28px] font-normal leading-[1.2] text-[#EDEAE4]">
-                  Jump straight to the proof
-                </h3>
-                <p className="mt-3 text-[17px] leading-[1.55] text-[#D6D1C7]">
-                  Every card normalizes rambling PDFs into four predictable layers: Problem, Method, Results, and Caveats.
-                </p>
-                <div className="mt-5 flex flex-wrap gap-2">
-                  {(["problem", "method", "results", "caveats"] as const).map(
-                    (tab) => (
-                      <button
-                        key={tab}
-                        type="button"
-                        onClick={() => setActiveTab(tab)}
-                        className={`h-11 px-4 text-[14.5px] font-medium capitalize transition-colors ${
-                          activeTab === tab
-                            ? "bg-[#E5A93C] text-[#121110]"
-                            : "bg-[#1A1917] text-[#D6D1C7] hover:bg-[#24221F]"
-                        }`}
-                      >
-                        {tab}
-                      </button>
-                    )
-                  )}
-                </div>
+        {/* WHY LEKT table */}
+        <section className="pt-28">
+          <SectionHeading
+            eyebrow="Why Lekt"
+            title={
+              <>
+                Less reading about reading. <Mark>More knowing.</Mark>
+              </>
+            }
+          />
+          <div className={`mt-8 border-t ${LINE}`}>
+            {WHY_ROWS.map(([k, v]) => (
+              <div key={k} className={`grid grid-cols-1 gap-1 border-b ${LINE} py-4 sm:grid-cols-[240px_1fr] sm:gap-6`}>
+                <p className="text-[15px] font-semibold">{k}</p>
+                <p className={`text-[15px] leading-[1.6] ${INK_2}`}>{v}</p>
               </div>
+            ))}
+          </div>
+        </section>
 
-              {/* Control 3: Inline Glossary */}
-              <div data-reveal="true" data-delay="60" className="max-w-[44ch]">
-                <h3 className="font-serif text-[28px] font-normal leading-[1.2] text-[#EDEAE4]">
-                  Clarify unfamiliar notation
-                </h3>
-                <p className="mt-3 text-[17px] leading-[1.55] text-[#D6D1C7]">
-                  First-use terms carry an inline definition popover in Original Method view—click “concentration bound” on the card to inspect it.
-                </p>
-                <div className="mt-5">
+        {/* FAQ */}
+        <section id="faq" className="grid scroll-mt-20 grid-cols-1 gap-8 pt-28 lg:grid-cols-[1fr_1.6fr]">
+          <h2 className="font-sans text-[clamp(30px,3.4vw,44px)] font-semibold leading-[1.1] tracking-[-0.03em]">
+            Questions &amp; answers
+          </h2>
+          <div className={`border-t ${LINE}`}>
+            {FAQ.map((item, i) => {
+              const open = openFaq === i;
+              return (
+                <div key={item.q} className={`border-b ${LINE}`}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowGlossary((v) => !v);
-                      setDisclosure("original");
-                      setActiveTab("method");
-                    }}
-                    className={`h-11 px-5 text-[14.5px] font-medium transition-colors ${
-                      showGlossary
-                        ? "bg-[#2DD4BF] text-[#121110]"
-                        : "bg-[#1A1917] text-[#D6D1C7] hover:bg-[#24221F]"
-                    }`}
+                    onClick={() => setOpenFaq(open ? null : i)}
+                    aria-expanded={open}
+                    className="flex w-full items-center justify-between gap-4 py-4 text-left text-[16px] font-medium"
                   >
-                    {showGlossary ? "Inline Glossary: On" : "Inline Glossary: Off"}
+                    {item.q}
+                    {open ? <Minus className="h-4 w-4 shrink-0" /> : <Plus className="h-4 w-4 shrink-0" />}
                   </button>
+                  {open && <p className={`pb-5 text-[15px] leading-[1.65] ${INK_2}`}>{item.a}</p>}
                 </div>
-              </div>
+              );
+            })}
+          </div>
+        </section>
 
-              {/* Control 4: Reading Measure */}
-              <div data-reveal="true" data-delay="60" className="max-w-[44ch]">
-                <h3 className="font-serif text-[28px] font-normal leading-[1.2] text-[#EDEAE4]">
-                  Tune line measure and rhythm
-                </h3>
-                <p className="mt-3 text-[17px] leading-[1.55] text-[#D6D1C7]">
-                  Adjust density and line height to match your reading speed without changing tabs or losing your place.
+        {/* CTA */}
+        <section className="pt-28">
+          <Frame className="bg-[#FAF8F4] px-6 py-14 sm:px-12">
+            <div className="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
+              <div>
+                <h2 className="font-sans text-[clamp(34px,4.6vw,60px)] font-semibold leading-[1.04] tracking-[-0.04em]">
+                  Start with <Mark>one paper.</Mark>
+                </h2>
+                <p className={`mt-4 max-w-[46ch] text-[17px] leading-[1.6] ${INK_2}`}>
+                  Thirty seconds is enough to know if it&apos;s for you. Today&apos;s feed is already waiting.
                 </p>
-                <div className="mt-5 inline-flex bg-[#1A1917] p-1">
-                  {(["compact", "editorial", "relaxed"] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setMeasure(m)}
-                      className={`h-11 px-4 text-[14.5px] font-medium capitalize transition-colors ${
-                        measure === m
-                          ? "bg-[#EDEAE4] text-[#121110]"
-                          : "text-[#D6D1C7] hover:text-[#EDEAE4]"
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <PrimaryButton href="/feed" kbd="F">
+                  Open today&apos;s feed
+                </PrimaryButton>
+                <SecondaryButton href={APK_RELEASE_URL} kbd="A">
+                  Android app
+                </SecondaryButton>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </Frame>
+        </section>
+      </main>
 
-      {/* SECTION 5: cta — The idea again, inverted */}
-      <section className="flex min-h-[82svh] w-full flex-col justify-between bg-[#F4F3EF] px-5 py-16 text-[#1F1D1A] sm:px-8 lg:py-20">
-        <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col justify-between">
-          <h2
-            data-reveal="true"
-            data-delay="0"
-            className="mt-8 font-serif text-[clamp(44px,8.5vw,122px)] font-normal leading-[0.94] tracking-[-0.03em] text-[#1F1D1A]"
-          >
-            Stop skimming
-            <br />
-            forty open tabs.
-          </h2>
-
-          <div className="mt-16 flex flex-col justify-between gap-6 pt-8 md:flex-row md:items-end">
-            <p className="max-w-[40ch] text-[20px] leading-[1.45] text-[#57534E]">
-              Start with today&apos;s feed in your browser, or install the Android app for offline reading and audio on the go.
-            </p>
-            <Link
-              href="/feed"
-              className="inline-flex h-14 items-center justify-center gap-2.5 bg-[#B45309] px-8 text-[16px] font-semibold text-[#FAF8F4] transition-transform duration-150 hover:bg-[#92400E] active:scale-[0.98]"
-            >
-              <span>Open Live Feed</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 6: footer — Name first, places under it */}
-      <footer className="w-full bg-[#F4F3EF] px-5 pb-12 pt-20 text-[#1F1D1A] sm:px-8">
-        <div className="mx-auto max-w-[1440px]">
-          <p className="font-serif text-[clamp(64px,16vw,220px)] font-normal leading-[0.88] tracking-[-0.04em] text-[#1F1D1A]">
-            Lekt
-          </p>
-
-          <div className="mt-16 grid grid-cols-1 gap-12 lg:grid-cols-12">
-            <div className="space-y-2 lg:col-span-5">
-              <Link
-                href="/feed"
-                className="block font-serif text-[30px] leading-[1.2] text-[#B45309] hover:underline"
-              >
-                Read in Browser
-              </Link>
-              <a
-                href={APK_RELEASE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="block font-serif text-[30px] leading-[1.2] text-[#B45309] hover:underline"
-              >
-                Android app
-              </a>
-              <a
-                href={GITHUB_REPO_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="block font-serif text-[30px] leading-[1.2] text-[#B45309] hover:underline"
-              >
-                GitHub Repository
-              </a>
+      {/* FOOTER */}
+      <footer className="relative mx-auto mt-28 max-w-[1120px] px-5 pb-10">
+        <Frame className="bg-[#FAF8F4]">
+          <div className="grid grid-cols-2 gap-8 p-6 sm:grid-cols-4 sm:p-8">
+            <div className="col-span-2 sm:col-span-1">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-7 w-7 items-center justify-center bg-[#121110]">
+                  <LektMark size={20} />
+                </span>
+                <span className="font-display text-[20px] font-medium">Lekt</span>
+              </div>
+              <p className={`mt-3 max-w-[26ch] text-[14px] leading-[1.55] ${MUTED}`}>
+                The research feed sized for your attention.
+              </p>
             </div>
-
-            <div className="grid grid-cols-2 gap-8 text-[15px] text-[#57534E] sm:grid-cols-3 lg:col-span-6 lg:col-start-7">
-              <div className="space-y-2.5">
-                <p className="font-semibold text-[#1F1D1A]">Product</p>
-                <Link href="/feed" className="block hover:text-[#1F1D1A]">
-                  Live Paper Feed
-                </Link>
-                <a href="#how-it-works" className="block hover:text-[#1F1D1A]">
-                  Daily Pipeline
-                </a>
-                <a href="#features" className="block hover:text-[#1F1D1A]">
-                  Interactive Card
-                </a>
+            {[
+              {
+                head: "Product",
+                links: [
+                  { label: "Live feed", href: "/feed", internal: true },
+                  { label: "Why Lekt", href: "#why", internal: true },
+                  { label: "How it works", href: "#how", internal: true },
+                ],
+              },
+              {
+                head: "Apps",
+                links: [
+                  { label: "Web app", href: "/feed", internal: true },
+                  { label: "Android APK", href: APK_RELEASE_URL },
+                ],
+              },
+              {
+                head: "Developers",
+                links: [
+                  { label: "Source on GitHub", href: GITHUB_REPO_URL },
+                  { label: "API docs", href: "https://lekt.onrender.com/docs" },
+                ],
+              },
+            ].map((col) => (
+              <div key={col.head}>
+                <p className={`font-mono text-[11.5px] uppercase tracking-[0.1em] ${MUTED}`}>{col.head}</p>
+                <ul className="mt-3 space-y-2 text-[14.5px]">
+                  {col.links.map((l) =>
+                    l.internal ? (
+                      <li key={l.label}>
+                        <Link href={l.href} className={`${INK_2} hover:text-[#121110]`}>
+                          {l.label}
+                        </Link>
+                      </li>
+                    ) : (
+                      <li key={l.label}>
+                        <a href={l.href} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 ${INK_2} hover:text-[#121110]`}>
+                          {l.label} <ArrowUpRight className="h-3.5 w-3.5" />
+                        </a>
+                      </li>
+                    )
+                  )}
+                </ul>
               </div>
-              <div className="space-y-2.5">
-                <p className="font-semibold text-[#1F1D1A]">Platforms</p>
-                <a
-                  href={APK_RELEASE_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block hover:text-[#1F1D1A]"
-                >
-                  Latest APK
-                </a>
-                <a
-                  href="https://lekt.onrender.com/docs"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block hover:text-[#1F1D1A]"
-                >
-                  FastAPI Docs
-                </a>
-              </div>
-              <div className="space-y-2.5">
-                <p className="font-semibold text-[#1F1D1A]">Source</p>
-                <a
-                  href={GITHUB_REPO_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block hover:text-[#1F1D1A]"
-                >
-                  jeeva-m-21/lekt
-                </a>
-              </div>
-            </div>
+            ))}
           </div>
-
-          <div className="mt-20 flex flex-col justify-between gap-4 pt-6 text-[13.5px] text-[#57534E] sm:flex-row sm:items-center">
-            <p>
-              Pictures:{" "}
-              <a
-                href="https://commons.wikimedia.org/wiki/File:Library_desk,_Reading_Room,_Mitchell_Building.jpg"
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:text-[#1F1D1A]"
-              >
-                “Library desk, Reading Room, Mitchell Building”
-              </a>{" "}
-              by Pix Magazine Photographer (public domain, Wikimedia Commons);{" "}
-              <a
-                href="https://commons.wikimedia.org/wiki/File:Isaac_Newton_alchemical_manuscript_page_AQ17_(2).jpg"
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:text-[#1F1D1A]"
-              >
-                “Isaac Newton alchemical manuscript page AQ17 (2)”
-              </a>{" "}
-              by Isaac Newton (public domain, Wikimedia Commons).
-            </p>
-            <a
-              href="#"
-              className="shrink-0 font-medium text-[#1F1D1A] hover:underline"
-            >
+          <div className={`flex flex-wrap items-center justify-between gap-3 border-t ${LINE} px-6 py-4 text-[13px] ${MUTED} sm:px-8`}>
+            <span>Lekt is a reading tool, not a medical product.</span>
+            <a href="#" className="hover:text-[#121110]">
               Back to top
             </a>
           </div>
-        </div>
+        </Frame>
       </footer>
     </div>
   );
