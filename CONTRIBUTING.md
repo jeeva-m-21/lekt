@@ -1,6 +1,8 @@
 # Contributing
 
-[`AGENTS.md`](AGENTS.md) is the full guide (repo map, data pipeline, pitfalls). The short version:
+[`AGENTS.md`](AGENTS.md) is the full guide: §1 holds the rules every contributor (human or AI agent)
+follows; the rest covers the repo map, data pipeline and pitfalls. [`HANDOFF.md`](HANDOFF.md) holds
+the current state and next steps. The short version:
 
 1. `make setup` once, then `make db` and `make api` / `make web`.
 2. Write the failing test first, then the smallest change that passes it.

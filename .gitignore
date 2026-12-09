@@ -17,3 +17,7 @@ audio_cache/
 *.tsbuildinfo
 .playwright-mcp/
 apps/mobile/.testbed-dist/
+
+# Expo prebuild output (never commit)
+apps/mobile/android/
+apps/mobile/ios/
