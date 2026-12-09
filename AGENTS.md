@@ -132,6 +132,16 @@ cd apps/mobile && npx tsc --noEmit -p .
      extractive card from the clean arXiv abstract (`classify_abstract` assigns each sentence to
      one PMRC layer). Never build it from PDF-extracted text first: that starts with the title,
      authors and figure labels.
+   - **Card quality gate** (`app/services/card_quality.py`): no card is stored if it isn't a
+     card — hook is a section heading ("5.1 Experimental Setup…"), title/author/affiliation text,
+     figure labels, fragments ("2 )."), or the same sentence in several layers. An LLM card that
+     fails is replaced by the extractive fallback; the fallback picks the cleanest candidate.
+     Non-LLM cards have status **`summary`** (migration 0005), never `verified`: in Dec 2026 the
+     LLM step failed silently for two weeks and 28/82 prod cards were raw PDF text labelled
+     "verified". `card_repair.py` (dry-run by default, `--apply`) rebuilds unfit cards from the
+     abstract; the daily ingest runs it before the LLM step and **fails the run** when fewer than
+     half of the LLM upgrades come back grounded. Web/mobile show the status via
+     `cardStatusLabel()` in `@lekt/shared`.
 7. **Eval** — `python -m app.services.grounding_eval` re-verifies every stored card (doesn't trust
    stored status) and writes to the Actions step summary. Pre-gate cards have no citations → 0%; that
    baseline is honest, don't "fix" it by loosening the definition.
