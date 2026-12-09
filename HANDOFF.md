@@ -34,10 +34,17 @@ This file is the only place for in-flight state. Keep it short and current, and 
    - search: 49.5 → 9.5 ms p50, miss vs hit;
    - ranked feed (not cached): 39.2 ms p50.
 5. **Removed:** Dependabot (owner request) and the "Verified against the paper" UI line.
-6. **Android v0.5.0**: streams, source chips, sort, infinite scroll, clean cards. Not yet opened on a device.
+6. **Observability.** Sentry (projects `lekt-api`, `lekt-web`) with errors, tracing, logs and replay on error only, no user info collected, session-token scrubbing on web. Vercel Web Analytics + Speed Insights.
+   - Verified locally against real Sentry: test errors from the API, a web route handler and a browser click all arrived (LEKT-API-1, LEKT-WEB-1, LEKT-WEB-2; since resolved, triggers removed). API frames readable; web client frames minified until source maps upload.
+   - `make check` green (API 166 passed).
+7. **Android v0.5.0**: streams, source chips, sort, infinite scroll, clean cards. Not yet opened on a device.
 
 ## Open: needs the owner
 
+- [ ] **Turn on telemetry in production** (the code is a no-op until these are set):
+  - Render env: `SENTRY_DSN` (lekt-api DSN, `sentry dsn list jeeva-md/lekt-api`).
+  - Vercel env (Production): `NEXT_PUBLIC_SENTRY_DSN` (lekt-web DSN) and `SENTRY_AUTH_TOKEN` (an org auth token with source-map upload scope); then redeploy.
+  - Vercel dashboard → project → Analytics → Enable, and Speed Insights → Enable.
 - [ ] **Add Upstash secrets to GitHub Actions** (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`). Runs still log `Cache generation: None`, so cached reads can be up to an hour stale after an ingest.
 - [ ] **Pause the old Supabase project** `nzsjgmkbmjnssnnrgffv` (Tokyo). Ohio has been confirmed working by two runs.
 - [ ] **Rotate credentials**: DB password, Upstash token. Update Render, GitHub Actions and `apps/api/.env`.

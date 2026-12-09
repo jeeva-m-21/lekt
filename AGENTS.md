@@ -94,6 +94,7 @@ apps/api/                      FastAPI + SQLAlchemy async + Alembic (Python 3.12
   app/services/stream_feed.py          stream filtering/sorting/paging + hot_score (All Papers ranking)
   app/services/ranking.py, taste_updater.py   RRF hybrid ranking, MMR, user taste vectors
   app/services/cache.py, upstash.py    Redis cache (generation-based) over the Upstash REST API
+  app/observability.py                 Sentry init (off without SENTRY_DSN)
   app/services/grounding_eval.py, llm_eval.py   offline evals
   alembic/versions/            0001 schema · 0002 full_document · 0003 sources/upvotes/FTS ·
                                0004 pending_papers · 0005 `summary` card status
@@ -234,6 +235,16 @@ The OAuth code flow runs **on the API** (`routers/auth.py`) and mints a Lekt ses
 - Tests never touch real Redis: `conftest.py` disables it, and `tests/test_redis_layer.py` has a `FakeUpstash`.
 - Render, Supabase and Upstash are all in Ohio. Keep them co-located: a cross-ocean hop (~150 ms per query) costs more than the cache saves.
 
+### Observability (Sentry + Vercel Analytics)
+
+- **Sentry** (org `jeeva-md`; projects `lekt-api` and `lekt-web`). Errors, tracing (10% in production, 100% in dev) and logs.
+  - API: `app/observability.py::init_sentry`, called first in `create_app()`. Off when `SENTRY_DSN` is unset. `tests/conftest.py` sets `SENTRY_DSN=""` so tests never report (`test_test_suite_never_reports_to_sentry`).
+  - Web: `src/instrumentation-client.ts`, `src/sentry.{server,edge}.config.ts`, `src/instrumentation.ts`, `src/app/global-error.tsx`, `withSentryConfig` in `next.config.ts`. Off when `NEXT_PUBLIC_SENTRY_DSN` is unset. Session Replay only on errors (text and media masked).
+  - **Privacy:** `user_info`/`userInfo` collection is off (no IPs or identities). `src/lib/sentryShared.ts` scrubs the `#token=` session JWT from URLs and breadcrumbs: keep it when touching the auth callback.
+  - Readable web stack traces need `SENTRY_AUTH_TOKEN` in the Vercel build env (source map upload). Without it, client frames are minified.
+- **Vercel Web Analytics + Speed Insights**: `<Analytics />` and `<SpeedInsights />` in `src/app/layout.tsx`. They must also be enabled in the Vercel dashboard; locally their scripts 404 (expected).
+- **Product engagement** is first-party: `user_interactions` (like/save/expand/dwell/skip per paper).
+
 ---
 
 ## 8. Deploying
@@ -247,7 +258,7 @@ The OAuth code flow runs **on the API** (`routers/auth.py`) and mints a Lekt ses
   3. Allow about 20 min; the signing key lives in CI secrets, so the APK updates the installed app in place.
 - **Manual ingest**: `gh workflow run daily-ingest.yml -f max_cards=10`. It costs money (R5), roughly 25 LLM calls per 10 cards.
 - **Card cleanup**: `gh workflow run repair-cards.yml -f apply=false` first (dry run), then `apply=true` once the owner is OK with the result (R4).
-- **Secrets** (names only): `DATABASE_URL`, `FIREWORKS_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `OPENALEX_API_KEY`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `ANDROID_KEYSTORE_*`, `ANDROID_KEY_*`. They live in Render env and GitHub Actions secrets; the agent's token can't read Actions secrets (403). Workflow logs print `Database host:` so you can confirm which DB a run hit.
+- **Secrets** (names only): `DATABASE_URL`, `FIREWORKS_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `OPENALEX_API_KEY`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `SENTRY_DSN` (Render), `NEXT_PUBLIC_SENTRY_DSN` and `SENTRY_AUTH_TOKEN` (Vercel), `ANDROID_KEYSTORE_*`, `ANDROID_KEY_*`. They live in Render env and GitHub Actions secrets; the agent's token can't read Actions secrets (403). Workflow logs print `Database host:` so you can confirm which DB a run hit.
 
 ---
 
