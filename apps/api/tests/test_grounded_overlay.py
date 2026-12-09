@@ -43,14 +43,14 @@ def _bullet(lead: str, text: str, section_id: str, quote: str) -> dict[str, Any]
 
 def _overlay(**overrides: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "hook_text": "Per-token adapter routing lifts NQ exact match 61.2 → 68.4",
+        "hook_text": "Per-token adapter routing lifts NaturalQuestions exact match from 61.2 to 68.4",
         "hook_evidence": {"section_id": "sec-3", "quote": RESULT_QUOTE},
         "impact_badge": "+7.2 EM",
         "problem_bullets": [_bullet("Long tail", "Dense retrievers fail on rare entities.", "sec-1", PROBLEM_QUOTE)],
         "method_bullets": [_bullet("Adapters", "Sparse adapters routed per token.", "sec-2", METHOD_QUOTE)],
         "results_bullets": [_bullet("NQ", "Exact match rises from 61.2 to 68.4.", "sec-3", RESULT_QUOTE)],
         "metrics": [{"dataset": "NQ", "metric": "EM", "value": 68.4, "baseline": "61.2"}],
-        "limitations_bullets": [_bullet("English only", "Only English QA evaluated.", "sec-4", LIMIT_QUOTE)],
+        "limitations_bullets": [_bullet("English only", "Only English question answering is evaluated.", "sec-4", LIMIT_QUOTE)],
         "audio_script": "Adapters routed per token raise exact match to 68.4.",
     }
     base.update(overrides)
@@ -170,3 +170,85 @@ def test_eval_summary_counts_grounded_and_legacy_cards() -> None:
     assert s.by_model["m"] == {"cards": 1, "passed": 1}
     assert 0 < s.claim_faithfulness < 1  # legacy uncited bullets count as ungrounded
     assert s.mean_attempts == 1.0
+
+
+async def test_llm_call_uses_configured_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A full card can take >60 s to generate; a hard 60 s timeout silently dropped most papers."""
+    import httpx
+
+    seen: dict[str, Any] = {}
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["read_timeout"] = request.extensions["timeout"]["read"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"hook_text": "x"}'}}]})
+
+    def fake_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(fpp.settings, "fireworks_api_key", "k")
+    monkeypatch.setattr(fpp.settings, "fireworks_timeout_seconds", 240.0)
+    monkeypatch.setattr(fpp.httpx, "AsyncClient", fake_client)
+    assert await fpp.generate_overlay_with_fireworks("T", _doc()) == {"hook_text": "x"}
+    assert seen["read_timeout"] == 240.0
+
+
+def _mock_fireworks(monkeypatch: pytest.MonkeyPatch, reply: dict[str, Any]) -> dict[str, Any]:
+    import httpx
+
+    seen: dict[str, Any] = {}
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        seen["payload"] = _json.loads(request.content)
+        return httpx.Response(200, json=reply)
+
+    monkeypatch.setattr(fpp.settings, "fireworks_api_key", "k")
+    monkeypatch.setattr(
+        fpp.httpx, "AsyncClient",
+        lambda *a, **kw: real_client(*a, transport=httpx.MockTransport(handler), **kw),
+    )
+    return seen
+
+
+async def test_reasoning_effort_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """minimax-m3 is a reasoning model: uncapped, it spent 10.6k of 12k tokens thinking and the JSON
+    answer was truncated (finish_reason=length) on most papers."""
+    seen = _mock_fireworks(monkeypatch, {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]})
+    monkeypatch.setattr(fpp.settings, "fireworks_reasoning_effort", "low")
+    await fpp.generate_overlay_with_fireworks("T", _doc())
+    assert seen["payload"]["reasoning_effort"] == "low"
+
+
+@pytest.mark.parametrize(
+    "choice, needle",
+    [
+        ({"message": {"reasoning_content": "thinking..."}, "finish_reason": "length"}, "no answer"),
+        ({"message": {"content": '{"hook_text": "cut'}, "finish_reason": "length"}, "cut off"),
+    ],
+)
+async def test_missing_or_truncated_answer_is_a_retryable_error(
+    monkeypatch: pytest.MonkeyPatch, choice: dict[str, Any], needle: str
+) -> None:
+    _mock_fireworks(monkeypatch, {"choices": [choice]})
+    with pytest.raises(fpp.OverlayResponseError, match=needle):
+        await fpp.generate_overlay_with_fireworks("T", _doc())
+
+
+async def test_truncated_answer_is_reprompted_to_be_shorter(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str | None] = []
+
+    async def fake_llm(title: str, doc: ParsedPaperDocument, feedback: str | None = None) -> dict[str, Any]:
+        calls.append(feedback)
+        if len(calls) == 1:
+            raise fpp.OverlayResponseError("answer was cut off at the output limit")
+        return _overlay()
+
+    monkeypatch.setattr(fpp, "generate_overlay_with_fireworks", fake_llm)
+    trace: list[dict[str, Any]] = []
+    _, verification, attempts = await fpp.generate_grounded_overlay("T", _doc(), trace=trace)
+    assert attempts == 2 and verification.passed
+    assert "cut off" in calls[1] and "shorter" in calls[1]
+    assert trace[0]["outcome"] == "response_error" and "cut off" in trace[0]["error"]

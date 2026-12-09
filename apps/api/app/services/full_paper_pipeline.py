@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from typing import Any
 
@@ -14,11 +15,12 @@ from app.config import settings
 from app.schemas import PaperCardContent
 from app.services.grounding_verifier import VerificationResult, verify_card
 from app.services.paper_parser import ParsedPaperDocument, fetch_and_parse_paper
+from app.services.readability import flesch_reading_ease, readability_issues
 
 # 1 first try + up to 2 corrective re-prompts (malformed JSON or ungrounded claims)
 MAX_OVERLAY_ATTEMPTS = 3
 
-SYSTEM_PROMPT = """You are a senior research editor building a reading-first digest on top of a lossless research paper.
+SYSTEM_PROMPT_V1 = """You are a senior research editor building a reading-first digest on top of a lossless research paper.
 STRICT RULES:
 1. NEVER use marketing fluff or filler phrases such as "novel framework", "paves the way", "comprehensive evaluation", "significantly outperforms", "groundbreaking", or "state-of-the-art" without an exact number.
 2. Replace every vague adjective with a specific mechanism, architecture detail, or measured number from the paper.
@@ -34,6 +36,53 @@ STRICT RULES:
    Never paraphrase inside "quote". Every number you write in hook_text, results bullets, or audio_script must appear in a quoted section.
    If the paper does not support a claim, leave the claim out.
 Return ONLY valid JSON matching the requested schema."""
+
+_GROUNDING_RULE = """GROUNDING (mandatory): hook_evidence and EVERY problem/method/results/limitations bullet must carry
+"evidence": {"section_id": <one of the provided section ids, or "abstract">, "quote": <8-40 words copied VERBATIM from that section's excerpt>}.
+Never paraphrase inside "quote". Every number you write in hook_text, results bullets, or audio_script must appear in a quoted section.
+If the paper does not support a claim, leave the claim out."""
+
+SYSTEM_PROMPT_V2 = """You are the editor of a research digest. Readers are smart engineers and researchers who are NOT
+specialists in this paper's subfield and decide in seconds whether to read on. Explain what the paper did
+and why it matters in clear, plain English, without losing precision.
+
+WRITING STYLE
+1. Write complete sentences with a subject and a verb. No fragments, no headline-ese, no "X: Y; Z" lists.
+2. One idea per sentence, at most 25 words per sentence.
+3. Spell out every acronym on first use in the card, e.g. "key-value (KV) cache". Only AI, ML, LLM, GPU, CPU,
+   API and NLP may stay unexplained.
+4. Prefer everyday words to jargon. When a technical term is unavoidable, add a short plain-English gloss.
+5. Lead with what changed and why it matters, then how. Give every number its comparison and unit
+   ("2.4x faster than FlashAttention-3 on 128K-token prompts"), never a bare number.
+6. No math notation ($...$ or LaTeX) in the hook or in problem, method or limitation bullets: describe the
+   idea in words. Results may cite numbers, never equations or matrices.
+7. No marketing language ("novel", "groundbreaking", "paves the way", "significantly"): be specific instead.
+
+FIELDS
+- hook_text: ONE plain-English sentence (at most 160 characters): what the paper achieved and why a reader should care.
+- lead: 2-4 plain words naming the point, e.g. "Faster long prompts".
+- bullet text: 1-2 sentences.
+- section_guides: for EACH provided section_id, 2-3 points of 1-2 sentences each, same plain style; inline $LaTeX$
+  is allowed here only where an equation is essential.
+- figure_reasons: choose the figures that explain the architecture, intuition or results; one sentence each.
+- glossary: 4-8 domain terms (term, plain-English definition, how this paper uses it).
+
+EXAMPLES
+Bad hook:  "MSA2: 4x smaller KV cache than M3; 4.48x prefill TFLOP/s vs MSA"
+Good hook: "A new sparse attention design makes very long prompts about 4x cheaper to serve without losing accuracy."
+Bad bullet:  "Bias-free FFNN sector bounds certify positive, GES closed loops without LMIs."
+Good bullet: "The authors cap how strongly the neural network can react to its inputs, which proves the controlled
+             system stays stable without solving large matrix inequalities."
+
+""" + _GROUNDING_RULE + """
+Return ONLY valid JSON matching the requested schema."""
+
+PROMPTS = {"v1": SYSTEM_PROMPT_V1, "v2": SYSTEM_PROMPT_V2}
+
+
+def system_prompt() -> str:
+    return PROMPTS.get(settings.fireworks_prompt_version, SYSTEM_PROMPT_V2)
+
 
 
 def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
@@ -58,7 +107,10 @@ def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
     ]
 
     schema_hint = {
-        "hook_text": "string (<= 100 chars)",
+        "hook_text": (
+            "string (<= 100 chars)" if settings.fireworks_prompt_version == "v1"
+            else "string: one plain-English sentence, <= 160 chars"
+        ),
         "impact_badge": "string (short metric or topic tag, <= 24 chars)",
         "scope_tags": ["string"],
         "abstract_compact": "string (2 crisp sentences)",
@@ -95,6 +147,10 @@ def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
     )
 
 
+class OverlayResponseError(ValueError):
+    """The LLM returned no usable answer (empty, or cut off at the output limit). Retryable."""
+
+
 async def generate_overlay_with_fireworks(
     title: str, doc: ParsedPaperDocument, feedback: str | None = None
 ) -> dict[str, Any]:
@@ -112,8 +168,10 @@ async def generate_overlay_with_fireworks(
         "max_tokens": 12000,
         "temperature": 0.2,
         "response_format": {"type": "json_object"},
+        # Reasoning model: uncapped thinking used ~10.6k of the 12k output tokens and truncated the JSON.
+        "reasoning_effort": settings.fireworks_reasoning_effort,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt()},
             {"role": "user", "content": _build_user_prompt(title, doc)},
         ],
     }
@@ -127,10 +185,19 @@ async def generate_overlay_with_fireworks(
             }
         )
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    # Long papers produce up to 12k output tokens; generation regularly exceeds 60 s.
+    timeout = httpx.Timeout(settings.fireworks_timeout_seconds, connect=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, headers=headers, json=payload)
         resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
+        choice = (resp.json().get("choices") or [{}])[0]
+    content = (choice.get("message") or {}).get("content")
+    if not content:
+        raise OverlayResponseError(
+            f"no answer returned (finish_reason={choice.get('finish_reason')}); reasoning used the output budget"
+        )
+    if choice.get("finish_reason") == "length":
+        raise OverlayResponseError("answer was cut off at the output limit")
 
     cleaned = re.sub(r"^```json\s*|\s*```$", "", content.strip())
     return json.loads(cleaned)
@@ -208,7 +275,7 @@ def build_grounded_card(
     """Turn a validated overlay into card layers with citations and verify every claim."""
     card: dict[str, Any] = {
         "hook": {
-            "text": overlay.hook_text[:140],
+            "text": overlay.hook_text[:200],
             "highlight_metric": overlay.impact_badge,
             "citations": (
                 [{"section": overlay.hook_evidence.section_id, "quote": overlay.hook_evidence.quote}]
@@ -248,26 +315,62 @@ def build_grounded_card(
 
 
 async def generate_grounded_overlay(
-    title: str, doc: ParsedPaperDocument
+    title: str, doc: ParsedPaperDocument, *, trace: list[dict[str, Any]] | None = None
 ) -> tuple[OverlayPayload | None, VerificationResult | None, int]:
-    """Validate → verify → re-prompt loop. Returns the best attempt (fewest ungrounded claims)."""
+    """Validate → verify → re-prompt loop. Returns the best attempt (fewest ungrounded claims).
+
+    ``trace`` (optional) receives one entry per LLM attempt — used by the offline LLM eval to
+    compare the first attempt with the repaired result.
+    """
     feedback: str | None = None
     best: tuple[OverlayPayload, VerificationResult] | None = None
+    best_key: tuple[int, int] = (1 << 30, 1 << 30)
     attempts = 0
     for attempts in range(1, MAX_OVERLAY_ATTEMPTS + 1):
+        started = time.perf_counter()
         try:
             raw = await generate_overlay_with_fireworks(title, doc, feedback)
             overlay = OverlayPayload.model_validate(raw)
+        except OverlayResponseError as exc:
+            feedback = (
+                f"Your previous answer was unusable: {exc}. Write a shorter answer: at most 3 bullets "
+                "per layer and 3 points per section guide, and keep reasoning brief."
+            )
+            if trace is not None:
+                trace.append({"attempt": attempts, "outcome": "response_error", "checked": 0,
+                              "ungrounded": 0, "card": None, "error": str(exc),
+                              "seconds": time.perf_counter() - started})
+            continue
         except (ValidationError, json.JSONDecodeError) as exc:
             feedback = f"Schema errors: {str(exc)[:1500]}"
+            if trace is not None:
+                trace.append({"attempt": attempts, "outcome": "schema_error", "checked": 0,
+                              "ungrounded": 0, "card": None, "error": str(exc)[:300],
+                              "seconds": time.perf_counter() - started})
             continue
 
-        _, verification = build_grounded_card(overlay, doc, was_repaired=attempts > 1)
-        if best is None or len(verification.ungrounded_claims) < len(best[1].ungrounded_claims):
-            best = (overlay, verification)
-        if verification.passed:
+        card, verification = build_grounded_card(overlay, doc, was_repaired=attempts > 1)
+        issues = readability_issues(card)
+        if trace is not None:
+            trace.append({"attempt": attempts,
+                          "outcome": "grounded" if verification.passed else "ungrounded",
+                          "checked": verification.checked_claims,
+                          "ungrounded": len(verification.ungrounded_claims),
+                          "readability": issues,
+                          "card": card, "seconds": time.perf_counter() - started})
+        # Grounding first, readability second: a readable but ungrounded attempt never wins.
+        key = (len(verification.ungrounded_claims), len(issues))
+        if best is None or key < best_key:
+            best, best_key = (overlay, verification), key
+        if verification.passed and not issues:
             return overlay, verification, attempts
-        feedback = "Ungrounded claims:\n- " + "\n- ".join(verification.ungrounded_claims[:20])
+        if verification.passed:
+            feedback = ("The card is grounded but hard to read. Keep the same facts and evidence quotes, "
+                        "rewrite the prose:\n- " + "\n- ".join(issues[:12]))
+        else:
+            feedback = "Ungrounded claims:\n- " + "\n- ".join(verification.ungrounded_claims[:20])
+            if issues:
+                feedback += "\nAlso fix readability:\n- " + "\n- ".join(issues[:8])
 
     if best is None:
         return None, None, attempts
@@ -341,6 +444,14 @@ async def process_paper_full_pipeline(
             "ungrounded": verification.ungrounded_claims[:20],
             "attempts": attempts,
             "verifier": "fuzzy-quote+numeric-v1",
+        },
+        "readability": {
+            "issues": readability_issues(grounded_card)[:12],
+            "flesch": round(flesch_reading_ease(" ".join(
+                [grounded_card["hook"]["text"]]
+                + [b["text"] for k in ("problem", "method", "results", "limitations") for b in grounded_card[k]["bullets"]]
+            )), 1),
+            "prompt": settings.fireworks_prompt_version,
         },
     }
 

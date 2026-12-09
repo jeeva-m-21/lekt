@@ -88,6 +88,94 @@ def _build_layer_from_section(
     return bullets, citations, selected
 
 
+_METHOD_RE = re.compile(
+    r"\b(we (propose|present|introduce|develop|design|build|describe|formulate)|"
+    r"this (paper|work|study) (proposes|presents|introduces|develops)|"
+    r"(our|the proposed) (method|approach|framework|model|system|algorithm))\b",
+    re.IGNORECASE,
+)
+_RESULT_RE = re.compile(
+    r"\d+(?:\.\d+)?\s?(?:x|×|%)|\b(outperform\w*|achiev\w*|improv\w*|reduc\w*|faster|speedup|"
+    r"surpass\w*|state-of-the-art|accuracy|experiments? (show|demonstrate)|results? (show|demonstrate)|"
+    r"we (show|find|demonstrate|observe))\b",
+    re.IGNORECASE,
+)
+_LIMIT_RE = re.compile(
+    r"^(however|but|although|unfortunately)\b|\blimitation|\blimited to\b|\bfuture work\b|\bwe leave\b",
+    re.IGNORECASE,
+)
+_METRIC_RE = re.compile(r"\d+(?:\.\d+)?\s?(?:x|×|%)")
+_JUNK_RE = re.compile(r"https?://|@\w+\.|\b(university|institute|corresponding author)\b", re.IGNORECASE)
+_LAYER_LEADS = {"problem": "Problem", "method": "Approach", "results": "Finding", "limitations": "Caveat"}
+
+
+def _usable(sentence: str) -> bool:
+    words = sentence.split()
+    return 5 <= len(words) <= 70 and not _JUNK_RE.search(sentence)
+
+
+def classify_abstract(abstract: str) -> dict[str, list[str]]:
+    """Assign each abstract sentence to exactly one PMRC layer (abstracts follow that order)."""
+    parts: dict[str, list[str]] = {k: [] for k in _LAYER_LEADS}
+    seen_method = False
+    for sent in (s for s in _split_sentences(abstract) if _usable(s)):
+        if _LIMIT_RE.search(sent):
+            layer = "limitations"
+        elif _METHOD_RE.search(sent):
+            layer, seen_method = "method", True
+        elif _RESULT_RE.search(sent) and (seen_method or parts["problem"]):
+            layer = "results"
+        else:
+            layer = "method" if seen_method else "problem"
+        parts[layer].append(sent)
+    return parts
+
+
+def _abstract_card(
+    paper_id: UUID, title: str, abstract: str, figures: list[dict[str, Any]]
+) -> PaperCardContent | None:
+    """Extractive card from the arXiv abstract: clean text, each sentence used once."""
+    parts = classify_abstract(abstract)
+    if sum(len(v) for v in parts.values()) < 2:
+        return None
+
+    def layer(name: str, cap: int = 2) -> tuple[list[LayerBullet], list[CitationSpan]]:
+        sents = parts[name][:cap]
+        bullets = [LayerBullet(lead=_LAYER_LEADS[name], text=s, chips=[]) for s in sents]
+        return bullets, [CitationSpan(section="abstract", quote=s) for s in sents]
+
+    hook_text = (parts["method"] or parts["results"] or parts["problem"])[0]
+    metric_src = " ".join(parts["results"] + [hook_text])
+    metric = _METRIC_RE.search(metric_src)
+    tokens = extract_numeric_tokens(metric_src)
+    prob, prob_c = layer("problem")
+    meth, meth_c = layer("method")
+    res, res_c = layer("results")
+    lim, lim_c = layer("limitations", cap=1)
+    hero = select_hero_figure(figures)
+    script = " ".join(dict.fromkeys([*parts["problem"][:1], hook_text, *parts["results"][:1]]))
+    return PaperCardContent(
+        id=uuid4(),
+        paper_id=paper_id,
+        impact_badge=None,
+        hook=Hook(
+            text=hook_text,
+            highlight_metric=metric.group(0).replace(" ", "") if metric else (tokens[0] if tokens else None),
+            citations=[CitationSpan(section="abstract", quote=hook_text)],
+        ),
+        problem=CardLayer(bullets=prob, citations=prob_c),
+        method=CardLayer(bullets=meth, citations=meth_c),
+        results=ResultsLayer(bullets=res, citations=res_c, metrics=[]),
+        limitations=CardLayer(bullets=lim, citations=lim_c),
+        key_figure_url=hero["url"] if hero else None,
+        key_figure_caption=hero["caption"] if hero else None,
+        audio_script=script or title,
+        audio_url=None,
+        audio_duration_sec=58,
+        verification_status="verified",
+    )
+
+
 def _deterministic_card(
     paper_id: UUID,
     title: str,
@@ -230,15 +318,26 @@ async def generate_paper_card(
         )
     )
 
+    def fallback() -> PaperCardContent:
+        # The clean arXiv abstract beats extracted section text (PDF fallbacks start with the
+        # title, authors, affiliations and figure labels).
+        if abstract:
+            card = _abstract_card(paper_id, title, str(abstract), figures)
+            if card is not None:
+                if not any((s.get("id") or "").lower() == "abstract" for s in working_sections):
+                    working_sections.insert(0, {"id": "abstract", "heading": "Abstract", "text": str(abstract)})
+                return card
+        return _deterministic_card(paper_id, title, working_sections, figures)
+
     if llm_client is None:
-        card = _deterministic_card(paper_id, title, working_sections, figures)
+        card = fallback()
     else:
         try:
             card = await _call_llm_client(
                 llm_client, paper_id, title, working_sections, figures
             )
         except Exception:
-            card = _deterministic_card(paper_id, title, working_sections, figures)
+            card = fallback()
 
     verification = verify_card(
         card,
@@ -301,7 +400,8 @@ class FireworksCardLLMClient:
             "}"
         )
 
-        async with httpx.AsyncClient(timeout=45.0) as client:
+        timeout = httpx.Timeout(settings.fireworks_timeout_seconds, connect=15.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
                 f"{self.base_url}/chat/completions",
                 headers={
@@ -317,6 +417,8 @@ class FireworksCardLLMClient:
                     "response_format": {"type": "json_object"},
                     "max_tokens": 4096,
                     "temperature": 0.2,
+                    # reasoning model: uncapped thinking eats the 4096-token budget → truncated JSON
+                    "reasoning_effort": settings.fireworks_reasoning_effort,
                 },
             )
             resp.raise_for_status()
