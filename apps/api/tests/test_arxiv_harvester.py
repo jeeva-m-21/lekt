@@ -200,3 +200,57 @@ async def test_harvester_upsert_papers_executes_pg_insert() -> None:
     assert count == 1
     fake_session.execute.assert_awaited_once()
     fake_session.commit.assert_awaited_once()
+
+
+# Real record (fetched 2026-12-09): arXiv's OAI feed reports created=2026-11-20 for a paper first
+# submitted in June 2019. The feed showed it as "2026", and it ranked as brand new.
+REAL_REINGESTED_RECORD = """<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+  <ListRecords>
+    <record>
+      <header>
+        <identifier>oai:arXiv.org:1906.07774</identifier>
+        <datestamp>2026-11-23</datestamp>
+      </header>
+      <metadata>
+        <arXiv xmlns="http://arxiv.org/OAI/arXiv/">
+          <id>1906.07774</id>
+          <created>2026-11-20</created>
+          <updated>2026-11-23</updated>
+          <authors><author><keyname>Thomas</keyname><forenames>Valentin</forenames></author></authors>
+          <title>On the interplay between noise and curvature</title>
+          <categories>cs.LG stat.ML</categories>
+          <abstract>We study SGD.</abstract>
+        </arXiv>
+      </metadata>
+    </record>
+  </ListRecords>
+</OAI-PMH>"""
+
+
+def test_parse_oai_pmh_never_dates_a_paper_after_its_arxiv_id_month() -> None:
+    result = parse_oai_pmh_xml(REAL_REINGESTED_RECORD, target_categories=["cs.LG"])
+    assert result.records[0].published_at == date(2019, 6, 1)
+
+
+def test_arxiv_id_month() -> None:
+    from app.services.arxiv_harvester import arxiv_id_month
+
+    assert arxiv_id_month("1906.07774") == date(2019, 6, 1)
+    assert arxiv_id_month("2512.01234v3") == date(2025, 12, 1)
+    assert arxiv_id_month("cs/0601001") == date(2006, 1, 1)
+    assert arxiv_id_month("hep-th/9901001") == date(1999, 1, 1)
+    assert arxiv_id_month("not-an-id") is None
+
+
+def test_plausible_published_at_keeps_good_dates_and_clamps_impossible_ones() -> None:
+    from app.services.arxiv_harvester import plausible_published_at
+
+    # Same month as the ID: trust the exact day.
+    assert plausible_published_at("2612.04567", date(2026, 12, 7)) == date(2026, 12, 7)
+    # Submitted on the last day of the month, announced the next day: still plausible.
+    assert plausible_published_at("2611.30001", date(2026, 12, 1)) == date(2026, 12, 1)
+    # Years after the ID month: impossible for v1, clamp to the ID month.
+    assert plausible_published_at("1906.07774", date(2026, 11, 20)) == date(2019, 6, 1)
+    # Unknown ID format: leave the date alone.
+    assert plausible_published_at("weird", date(2026, 11, 20)) == date(2026, 11, 20)

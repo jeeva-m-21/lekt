@@ -118,3 +118,10 @@ async def test_registered_in_fetch_from_sources(monkeypatch) -> None:
     monkeypatch.setattr(HackerNewsSource, "fetch", fake_fetch)
     out = await fetch_from_sources(["hackernews"])
     assert out == {"hackernews": ["sentinel"]}
+
+
+def test_hn_fallback_date_comes_from_the_arxiv_id_not_today() -> None:
+    from app.services.arxiv_harvester import plausible_published_at
+
+    # HN used `published_at or today`; an old paper with no arXiv date looked brand new.
+    assert plausible_published_at("2104.02754", date(2026, 12, 9)) == date(2021, 4, 1)

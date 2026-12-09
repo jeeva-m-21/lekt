@@ -4,7 +4,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Paper
-from app.services.arxiv_harvester import HarvestedPaper
+from app.services.arxiv_harvester import HarvestedPaper, plausible_published_at
 
 _CHUNK = 500
 
@@ -22,7 +22,7 @@ def _merge_batch(records: list[HarvestedPaper]) -> dict[str, dict]:
                 "abstract": r.abstract,
                 "authors": r.authors,
                 "categories": list(r.categories),
-                "published_at": r.published_at,
+                "published_at": plausible_published_at(r.arxiv_id, r.published_at),
                 "oa_pdf_url": r.oa_pdf_url,
                 "ar5iv_url": r.ar5iv_url,
                 "sources": [r.source],
@@ -35,6 +35,8 @@ def _merge_batch(records: list[HarvestedPaper]) -> dict[str, dict]:
         row["community_upvotes"] = max(row["community_upvotes"], int(r.upvotes or 0))
         row["code_url"] = row["code_url"] or r.code_url
         row["doi"] = row["doi"] or r.doi
+        # The earliest plausible date is the first version's.
+        row["published_at"] = min(row["published_at"], plausible_published_at(r.arxiv_id, r.published_at))
         if not row["categories"] and r.categories:
             row["categories"] = list(r.categories)
         if not row["authors"] and r.authors:
@@ -62,7 +64,8 @@ async def upsert_records(session: AsyncSession, records: list[HarvestedPaper]) -
             set_={
                 "title": ex.title,
                 "abstract": ex.abstract,
-                "published_at": ex.published_at,
+                # Keep the earliest date seen: a later source never makes a paper look newer.
+                "published_at": literal_column("LEAST(papers.published_at, excluded.published_at)"),
                 "oa_pdf_url": ex.oa_pdf_url,
                 "ar5iv_url": ex.ar5iv_url,
                 "authors": literal_column(

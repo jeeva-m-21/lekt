@@ -25,6 +25,39 @@ def normalize_arxiv_id(raw_id: str) -> str:
     return _VERSION_SUFFIX_RE.sub("", cleaned)
 
 
+_NEW_ID_RE = re.compile(r"^(\d{2})(\d{2})\.\d{4,5}")
+_OLD_ID_RE = re.compile(r"^[a-z\-]+(?:\.[A-Z]{2})?/(\d{2})(\d{2})\d{3}")
+
+
+def arxiv_id_month(arxiv_id: str) -> date | None:
+    """First day of the month an arXiv ID was first submitted in (IDs encode YYMM)."""
+    cleaned = normalize_arxiv_id(arxiv_id)
+    m = _NEW_ID_RE.match(cleaned) or _OLD_ID_RE.match(cleaned)
+    if not m:
+        return None
+    yy, mm = int(m.group(1)), int(m.group(2))
+    if not 1 <= mm <= 12:
+        return None
+    year = 2000 + yy if yy < 91 else 1900 + yy  # arXiv started in 1991
+    return date(year, mm, 1)
+
+
+def plausible_published_at(arxiv_id: str, published: date) -> date:
+    """Never date a paper after the month its ID says it was submitted.
+
+    arXiv's OAI feed sometimes reports a re-ingested old paper as newly created
+    (1906.07774 came back as created 2026-11-20), and other sources fall back to
+    today. A v1 date can lag its ID month by at most the announcement delay, so
+    anything later than the following month is clamped to the ID month.
+    """
+    id_month = arxiv_id_month(arxiv_id)
+    if id_month is None:
+        return published
+    next_month = date(id_month.year + id_month.month // 12, id_month.month % 12 + 1, 1)
+    latest_ok = date(next_month.year + next_month.month // 12, next_month.month % 12 + 1, 1)
+    return id_month if published >= latest_ok else published
+
+
 def _collapse_ws(text: str | None) -> str:
     if not text:
         return ""
@@ -134,7 +167,7 @@ def parse_oai_pmh_xml(
         created_raw = arxiv_el.findtext("arxiv:created", default=None, namespaces=NS)
         if not created_raw and header_el is not None:
             created_raw = header_el.findtext("oai:datestamp", default=None, namespaces=NS)
-        published_at = _parse_date(created_raw)
+        published_at = plausible_published_at(canonical_id, _parse_date(created_raw))
 
         doi_raw = _collapse_ws(arxiv_el.findtext("arxiv:doi", default="", namespaces=NS))
         doi = doi_raw or None

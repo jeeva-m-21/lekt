@@ -201,3 +201,30 @@ async def test_upsert_merges_sources_and_keeps_max_upvotes() -> None:
             await s.commit()
     finally:
         await engine.dispose()
+
+
+@pytest.mark.skipif(_pg_url() is None, reason="LEKT_TEST_DATABASE_URL not set")
+async def test_upsert_keeps_the_earliest_plausible_date() -> None:
+    from sqlalchemy import delete, select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.models import Paper
+    from app.services.sources.store import upsert_records
+
+    engine = create_async_engine(_pg_url())
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    aid = f"2611.{uuid.uuid4().int % 100000:05d}"
+    try:
+        async with factory() as s:
+            first = _rec(aid, "cs.LG", 1, source="arxiv")
+            first.published_at = date(2026, 11, 12)
+            await upsert_records(s, [first])
+            later = _rec(aid, "cs.LG", 1, source="hackernews")
+            later.published_at = date(2026, 12, 9)  # "today" fallback from a later source
+            await upsert_records(s, [later])
+            row = await s.scalar(select(Paper).where(Paper.arxiv_id == aid))
+            assert row.published_at == date(2026, 11, 12)
+            await s.execute(delete(Paper).where(Paper.arxiv_id == aid))
+            await s.commit()
+    finally:
+        await engine.dispose()

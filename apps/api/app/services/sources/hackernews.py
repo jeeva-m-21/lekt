@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.services.arxiv_harvester import HarvestedPaper, normalize_arxiv_id
+from app.services.arxiv_harvester import HarvestedPaper, normalize_arxiv_id, plausible_published_at
 from app.services.sources.arxiv_api import fetch_arxiv_metadata
 
 HN_SEARCH_URL = "https://hn.algolia.com/api/v1/search_by_date"
@@ -93,7 +93,7 @@ class HackerNewsSource:
             m = meta.get(aid)
             if not m or not m["title"]:
                 continue
-            published = m["published_at"] or today
+            published = plausible_published_at(aid, m["published_at"] or today)
             if published < oldest:
                 continue
             records.append(
