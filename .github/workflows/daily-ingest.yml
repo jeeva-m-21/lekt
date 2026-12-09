@@ -55,6 +55,8 @@ jobs:
 
           async def main():
               max_cards = int(os.environ.get("MAX_CARDS", "10"))
+              from app.database import engine
+              print("Database host:", engine.url.host)  # host only, never credentials
               async with async_session_factory() as db:
                   harvest_stats = await harvest_and_generate_cards(db, max_cards=max_cards)
                   print("Harvest stats:", harvest_stats)
@@ -69,7 +71,7 @@ jobs:
                       sa.select(Paper, PaperCard)
                       .join(PaperCard, PaperCard.paper_id == Paper.id)
                       .where(PaperCard.full_document.is_(None))
-                      .order_by(Paper.ingested_at.desc())
+                      .order_by(Paper.published_at.desc(), Paper.ingested_at.desc())
                       .limit(max_cards)
                   )).all()
 
