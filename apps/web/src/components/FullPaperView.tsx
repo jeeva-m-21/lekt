@@ -433,12 +433,24 @@ export function FullPaperView({ item }: FullPaperViewProps) {
           <section aria-label="Paper overview">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11.5px] tabular-nums text-textMuted">
               <span className="font-medium text-accentSignal">{vm.venueLabel}</span>
-              <span>·</span>
-              <span>{vm.year}</span>
-              <span>·</span>
-              <span>{paper.read_time_minutes} min read</span>
-              <span>·</span>
-              <span>{paper.citation_count} citations</span>
+              {vm.year && (
+                <>
+                  <span>·</span>
+                  <span>{vm.year}</span>
+                </>
+              )}
+              {paper.read_time_minutes ? (
+                <>
+                  <span>·</span>
+                  <span>{paper.read_time_minutes} min read</span>
+                </>
+              ) : null}
+              {paper.citation_count > 0 && (
+                <>
+                  <span>·</span>
+                  <span>{paper.citation_count} citations</span>
+                </>
+              )}
               {card.impact_badge && (
                 <>
                   <span>·</span>

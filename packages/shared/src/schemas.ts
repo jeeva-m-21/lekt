@@ -47,7 +47,8 @@ export const PaperMetaSchema = z.object({
   categories: z.array(z.string()),
   venue: z.string().nullable().optional(),
   published_at: z.string(),
-  read_time_minutes: z.number().int().positive().default(12),
+  // null: the full text was never parsed, so the read time is unknown (hide it).
+  read_time_minutes: z.number().int().positive().nullable().optional(),
   citation_count: z.number().int().nonnegative().default(0),
   influential_citation_count: z.number().int().nonnegative().default(0),
   oa_pdf_url: z.string().url().nullable().optional(),
@@ -70,7 +71,8 @@ export const PaperCardContentSchema = z.object({
   key_figure_caption: z.string().nullable().optional(),
   audio_script: z.string(),
   audio_url: z.string().nullable().optional(),
-  audio_duration_sec: z.number().int().positive().default(58),
+  // Estimated from audio_script by the API; replaced by the real MP3 length once loaded.
+  audio_duration_sec: z.number().int().positive(),
   verification_status: z.enum([
     "verified",
     "repaired",

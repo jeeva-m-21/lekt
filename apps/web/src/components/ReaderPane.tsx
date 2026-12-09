@@ -175,8 +175,12 @@ export function ReaderPane({
           <span className="font-medium text-textSecondary">{venueOrCat}</span>
           <span>·</span>
           <span>{paper.arxiv_id ?? year}</span>
-          <span>·</span>
-          <span>{paper.citation_count} citations</span>
+          {paper.citation_count > 0 && (
+            <>
+              <span>·</span>
+              <span>{paper.citation_count} citations</span>
+            </>
+          )}
         </div>
 
         <div className="relative flex items-center gap-1">

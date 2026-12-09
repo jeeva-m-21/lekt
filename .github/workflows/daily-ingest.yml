@@ -52,6 +52,7 @@ jobs:
           from app.models import Paper, PaperCard
           from app.services.ingest_runner import harvest_and_generate_cards
           from app.services.full_paper_pipeline import process_paper_full_pipeline
+          from app.services.reading_time import full_text_word_count
 
           async def main():
               max_cards = int(os.environ.get("MAX_CARDS", "10"))
@@ -112,6 +113,7 @@ jobs:
                           card.model_version = result["model_version"]
                           card.verification_status = result["verification_status"]
                           paper.ar5iv_url = result["full_document"]["source_url"]
+                          paper.word_count = full_text_word_count(result["full_document"])
                           await db.commit()
                           upgraded += 1
                           grounded += result["verification_status"] in ("verified", "repaired")

@@ -381,7 +381,7 @@ export function PaperCard({
               type="button"
               onClick={() => setAudioPlaying((p) => !p)}
               aria-label={audioPlaying ? "Pause audio brief" : "Play audio brief"}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-textPrimary text-canvas lekt-ease transition-transform duration-150 active:scale-[0.92]"
+              className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-textPrimary before:absolute before:-inset-2 before:content-[''] text-canvas lekt-ease transition-transform duration-150 active:scale-[0.92]"
             >
               {audioPlaying ? (
                 <Pause className="h-3 w-3 fill-current" />
@@ -417,7 +417,7 @@ export function PaperCard({
                   : "bg-elevated/70 text-textPrimary hover:bg-elevated"
               }`}
             >
-              <span>Read · {paper.read_time_minutes}m</span>
+              <span>{paper.read_time_minutes ? `Read · ${paper.read_time_minutes}m` : "Read"}</span>
             </button>
 
             <button
@@ -470,7 +470,7 @@ export function PaperCard({
               aria-pressed={liked}
               aria-label="Like paper"
               title="Like"
-              className={`flex h-8 w-8 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
+              className={`flex h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
                 liked
                   ? "text-accentSignal"
                   : "text-textMuted hover:bg-elevated/70 hover:text-textPrimary"
@@ -485,7 +485,7 @@ export function PaperCard({
               aria-pressed={bookmarked}
               aria-label="Bookmark to reading queue"
               title="Bookmark"
-              className={`flex h-8 w-8 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
+              className={`flex h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
                 bookmarked
                   ? "text-accentFocus"
                   : "text-textMuted hover:bg-elevated/70 hover:text-textPrimary"
@@ -502,7 +502,7 @@ export function PaperCard({
               aria-pressed={saved}
               aria-label="Save to library"
               title="Save to library"
-              className={`flex h-8 w-8 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
+              className={`flex h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 items-center justify-center rounded-lg lekt-ease transition-all duration-150 active:scale-[0.90] ${
                 saved
                   ? "text-semanticPass"
                   : "text-textMuted hover:bg-elevated/70 hover:text-textPrimary"
@@ -517,7 +517,7 @@ export function PaperCard({
                 onClick={onMuteTopic}
                 aria-label={`Mute ${paper.categories[0]} topic`}
                 title={`Mute ${paper.categories[0]}`}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-textMuted opacity-0 lekt-ease transition-all duration-150 hover:bg-elevated/70 hover:text-semanticWarn active:scale-[0.90] group-hover:opacity-100 focus-visible:opacity-100"
+                className="flex h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 items-center justify-center rounded-lg text-textMuted opacity-0 [@media(hover:none)]:opacity-100 lekt-ease transition-all duration-150 hover:bg-elevated/70 hover:text-semanticWarn active:scale-[0.90] group-hover:opacity-100 focus-visible:opacity-100"
               >
                 <EyeOff className="h-3.5 w-3.5" />
               </button>
@@ -530,7 +530,7 @@ export function PaperCard({
                 rel="noopener noreferrer"
                 aria-label="Open PDF"
                 title="Open PDF"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-textMuted opacity-0 lekt-ease transition-all duration-150 hover:bg-elevated/70 hover:text-textPrimary active:scale-[0.90] group-hover:opacity-100 focus-visible:opacity-100"
+                className="flex h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 items-center justify-center rounded-lg text-textMuted opacity-0 [@media(hover:none)]:opacity-100 lekt-ease transition-all duration-150 hover:bg-elevated/70 hover:text-textPrimary active:scale-[0.90] group-hover:opacity-100 focus-visible:opacity-100"
               >
                 <ArrowUpRight className="h-4 w-4" />
               </a>

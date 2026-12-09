@@ -129,11 +129,11 @@ export function MobilePaperCard({
             >
               {primaryMetric}
             </Text>
-          ) : (
+          ) : paper.read_time_minutes ? (
             <Text style={[styles.readTime, { color: colors.textMuted }]}>
               {paper.read_time_minutes}m
             </Text>
-          )}
+          ) : null}
         </View>
       </View>
 

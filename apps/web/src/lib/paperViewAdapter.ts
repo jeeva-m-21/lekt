@@ -227,10 +227,19 @@ function buildOriginalBlocksFromLayer(
   return blocks;
 }
 
+/** Join fragments into prose, giving each a closing full stop so they never run together. */
+export function joinSentences(parts: Array<string | undefined | null>): string {
+  return parts
+    .map((p) => (p ?? "").trim())
+    .filter(Boolean)
+    .map((p) => (/[.!?:;]["')\]]?$/.test(p) ? p : `${p}.`))
+    .join(" ");
+}
+
 export function buildFullPaperViewModel(item: FeedItem): FullPaperViewModel {
   const { paper, card } = item;
   const venueLabel = paper.venue || paper.categories[0] || "arXiv";
-  const year = paper.published_at.slice(0, 4) || "2025";
+  const year = /^\d{4}/.test(paper.published_at) ? paper.published_at.slice(0, 4) : "";
   const allAuthors = paper.authors.map((a) =>
     a.affiliation ? `${a.name} (${a.affiliation})` : a.name
   );
@@ -347,23 +356,16 @@ export function buildFullPaperViewModel(item: FeedItem): FullPaperViewModel {
 
   const primaryFigureIds = figures.map((f) => f.id);
 
-  const abstractCompact = [
-    card.hook.text,
-    card.method.bullets[0]
-      ? `${card.method.bullets[0].lead} ${card.method.bullets[0].text}`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  // Bullet leads are 2-4 word labels, not sentences: gluing "lead text" onto the hook produced
+  // run-ons like "…sets SGD rates Full-matrix SGD rate Prop. 2…". Use full sentences only.
+  const abstractCompact = joinSentences([card.hook.text, card.method.bullets[0]?.text]);
 
-  const abstractOriginal = [
+  const abstractOriginal = joinSentences([
     card.hook.text,
-    ...card.problem.bullets.map((b) => `${b.lead} ${b.text}`),
-    ...card.method.bullets.map((b) => `${b.lead} ${b.text}`),
-    ...card.results.bullets.map((b) => `${b.lead} ${b.text}`),
-  ]
-    .filter(Boolean)
-    .join(" ");
+    ...card.problem.bullets.map((b) => b.text),
+    ...card.method.bullets.map((b) => b.text),
+    ...card.results.bullets.map((b) => b.text),
+  ]);
 
   const sections: PaperSectionModel[] = [
     {

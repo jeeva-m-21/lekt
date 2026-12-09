@@ -164,7 +164,7 @@ function PaperCardImpl({
           style={[styles.pill, { backgroundColor: colors.bgElevated }]}
         >
           <Text style={[styles.pillText, { color: colors.textPrimary }]}>
-            Read · {paper.read_time_minutes}m
+            {paper.read_time_minutes ? `Read · ${paper.read_time_minutes}m` : "Read"}
           </Text>
         </Pressable>
         <Pressable

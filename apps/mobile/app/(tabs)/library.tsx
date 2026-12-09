@@ -204,8 +204,8 @@ export default function LibraryScreen() {
                       { color: colors.textMuted },
                     ]}
                   >
-                    {item.paper.venue ?? item.paper.categories.join(", ")} ·{" "}
-                    {item.paper.read_time_minutes}m read
+                    {item.paper.venue ?? item.paper.categories.join(", ")}
+                    {item.paper.read_time_minutes ? ` · ${item.paper.read_time_minutes}m read` : ""}
                   </Text>
                 </View>
                 <ChevronRight size={15} color={colors.textMuted} />

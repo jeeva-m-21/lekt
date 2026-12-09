@@ -383,8 +383,7 @@ function PaperReaderScreen({ paperId }: { paperId: string }) {
           </Text>
           {"  ·  "}
           {formatAge(paper.published_at)}
-          {"  ·  "}
-          {paper.read_time_minutes} min read
+          {paper.read_time_minutes ? `  ·  ${paper.read_time_minutes} min read` : ""}
           {paper.citation_count > 0 ? `  ·  ${paper.citation_count} citations` : ""}
         </Text>
 

@@ -52,6 +52,7 @@ from app.services.tts_generator import (
     generate_dialogue_turns,
     synthesize_dialogue_mp3,
 )
+from app.services.reading_time import audio_seconds, read_time_minutes
 from app.services.ranking import (
     apply_mmr_and_exploration,
     cosine_similarity,
@@ -423,6 +424,7 @@ def _row_to_feed_item(
             categories=list(paper.categories),
             venue=paper.venue,
             published_at=paper.published_at.isoformat(),
+            read_time_minutes=read_time_minutes(paper.word_count),
             citation_count=paper.citation_count,
             influential_citation_count=paper.influential_citation_count,
             oa_pdf_url=paper.oa_pdf_url,
@@ -443,6 +445,7 @@ def _row_to_feed_item(
             key_figure_caption=card.key_figure_caption,
             audio_script=card.audio_script,
             audio_url=card.audio_url or f"/v1/audio/{paper.id}.mp3",
+            audio_duration_sec=audio_seconds(card.audio_script),
             verification_status=card.verification_status,
             full_document=card.full_document if include_full_document else None,
         ),

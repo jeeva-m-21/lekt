@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 
 class CitationSpan(BaseModel):
@@ -52,7 +52,7 @@ class PaperMeta(BaseModel):
     categories: list[str]
     venue: str | None = None
     published_at: str
-    read_time_minutes: int = Field(default=12, gt=0)
+    read_time_minutes: int | None = Field(default=None, gt=0)  # None: full text never parsed
     citation_count: int = Field(default=0, ge=0)
     influential_citation_count: int = Field(default=0, ge=0)
     oa_pdf_url: HttpUrl | None = None
@@ -75,9 +75,18 @@ class PaperCardContent(BaseModel):
     key_figure_caption: str | None = None
     audio_script: str
     audio_url: str | None = None
-    audio_duration_sec: int = Field(default=58, gt=0)
+    # Estimated from audio_script when not given (never the old 58 s placeholder).
+    audio_duration_sec: int = Field(default=0, ge=0)
     verification_status: Literal["verified", "repaired", "abstract_only_fallback", "summary"]
     full_document: dict | None = None
+
+    @model_validator(mode="after")
+    def _estimate_audio_length(self) -> "PaperCardContent":
+        if self.audio_duration_sec <= 0:
+            from app.services.reading_time import audio_seconds
+
+            self.audio_duration_sec = audio_seconds(self.audio_script)
+        return self
 
 
 class UserPaperState(BaseModel):

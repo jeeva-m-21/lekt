@@ -144,6 +144,8 @@ class Paper(Base):
         Integer, nullable=False, server_default=text("0")
     )
     code_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Words in the parsed full text (set when an LLM card is built); drives read_time_minutes.
+    word_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(768), nullable=True)
     search_tsv: Mapped[str | None] = mapped_column(
         TSVECTOR,

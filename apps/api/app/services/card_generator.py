@@ -20,6 +20,7 @@ from app.schemas import (
 from app.services.card_quality import card_quality_issues
 from app.services.grounding_verifier import extract_numeric_tokens, verify_card
 from app.services.section_extractor import select_hero_figure
+from app.services.reading_time import audio_seconds
 
 CARD_EXTRACTION_SYSTEM_PROMPT = """You are a scientific paper card extractor for Lekt.
 Extract a structured, claim-anchored summary strictly from the provided paper sections.
@@ -205,7 +206,7 @@ def _abstract_card(
         key_figure_caption=hero["caption"] if hero else None,
         audio_script=script or title,
         audio_url=None,
-        audio_duration_sec=58,
+        audio_duration_sec=audio_seconds(script or title),
         verification_status="verified",
     )
 
@@ -278,7 +279,7 @@ def _deterministic_card(
         key_figure_caption=hero["caption"] if hero else None,
         audio_script=audio_script,
         audio_url=None,
-        audio_duration_sec=58,
+        audio_duration_sec=audio_seconds(audio_script),
         verification_status="verified",
     )
 
