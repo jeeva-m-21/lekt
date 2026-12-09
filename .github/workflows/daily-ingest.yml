@@ -59,6 +59,12 @@ jobs:
                   harvest_stats = await harvest_and_generate_cards(db, max_cards=max_cards)
                   print("Harvest stats:", harvest_stats)
 
+                  # Cards that aren't fit to show (raw PDF text from the old fallback) → clean
+                  # abstract summary now; they stay queued for the grounded LLM card below.
+                  from app.services.card_repair import repair_unfit_cards
+                  repair_stats = await repair_unfit_cards(db)
+                  print("Card repair:", repair_stats)
+
                   rows = (await db.execute(
                       sa.select(Paper, PaperCard)
                       .join(PaperCard, PaperCard.paper_id == Paper.id)
@@ -84,6 +90,7 @@ jobs:
                   outcomes = await asyncio.gather(*(run_one(p, c) for p, c in rows))
 
                   upgraded = 0
+                  grounded = 0
                   for paper, card, result, exc in outcomes:
                       if exc is not None:
                           print(f"Skipped {paper.arxiv_id}: {type(exc).__name__}: {exc}")
@@ -105,6 +112,7 @@ jobs:
                           paper.ar5iv_url = result["full_document"]["source_url"]
                           await db.commit()
                           upgraded += 1
+                          grounded += result["verification_status"] in ("verified", "repaired")
                           g = result["full_document"].get("grounding", {})
                           print(
                               f"Upgraded {paper.arxiv_id}: {len(result['full_document']['sections'])} sections, "
@@ -115,11 +123,30 @@ jobs:
                           await db.rollback()
                           print(f"DB commit skipped {paper.arxiv_id}: {type(db_exc).__name__}: {db_exc}")
 
-                  print(f"Full-paper upgrades completed: {upgraded}")
+                  print(f"Full-paper upgrades completed: {upgraded} ({grounded} grounded)")
+
+                  status_rows = (await db.execute(
+                      sa.select(PaperCard.verification_status, sa.func.count()).group_by(PaperCard.verification_status)
+                  )).all()
+                  summary = os.environ.get("GITHUB_STEP_SUMMARY")
+                  if summary:
+                      with open(summary, "a") as fh:
+                          fh.write("## Card pipeline\n\n")
+                          fh.write(f"- LLM upgrades attempted: {len(rows)}, grounded: {grounded}, stored: {upgraded}\n")
+                          fh.write(f"- Card repair: {repair_stats}\n")
+                          fh.write("- Cards by status: " + ", ".join(f"{s} {n}" for s, n in status_rows) + "\n\n")
 
               # New/upgraded papers: invalidate every cached API response (one INCR, all instances)
               from app.services.cache import bump_generation
               print("Cache generation:", await bump_generation())
+
+              # Fail loudly: the LLM step once failed silently for two weeks (timeouts) while every
+              # run stayed green and the feed filled with raw PDF text.
+              if len(rows) >= 2 and grounded * 2 < len(rows):
+                  raise SystemExit(
+                      f"LLM card step unhealthy: only {grounded}/{len(rows)} upgrades grounded "
+                      "(see 'Skipped' lines above)"
+                  )
 
           asyncio.run(main())
           PY
