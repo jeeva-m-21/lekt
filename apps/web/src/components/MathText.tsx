@@ -144,7 +144,20 @@ export const MathText = memo(function MathText({
     if (lastIndex < text.length) {
       out.push({ type: "text", value: text.slice(lastIndex) });
     }
-    return out.length > 0 ? out : [{ type: "text" as const, value: text }];
+    // A sentence's closing punctuation after display math would sit alone on the next line:
+    // move it inside the math block instead.
+    for (let i = 0; i < out.length - 1; i++) {
+      const next = out[i + 1];
+      if (out[i].type === "display-math" && next.type === "text") {
+        const m = /^\s*([.,;:])/.exec(next.value);
+        if (m) {
+          out[i] = { ...out[i], value: `${out[i].value}${m[1]}` };
+          next.value = next.value.slice(m[0].length);
+        }
+      }
+    }
+    const parts = out.filter((p) => p.value !== "");
+    return parts.length > 0 ? parts : [{ type: "text" as const, value: text }];
   }, [text]);
 
   return (

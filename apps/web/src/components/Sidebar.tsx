@@ -42,11 +42,11 @@ interface SidebarProps {
   collectionCounts: Record<string, number>;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  allPapersCount: number;
+  allPapersCount: number | null;
   queueCount: number;
   savedCount: number;
   readCount: number;
-  totalCount: number;
+  totalCount: number | null;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -144,7 +144,7 @@ export function Sidebar({
     window.localStorage.setItem("lekt-theme", next);
   };
 
-  const progressPct = totalCount > 0 ? Math.round((readCount / totalCount) * 100) : 0;
+  const progressPct = totalCount ? Math.round((readCount / totalCount) * 100) : 0;
 
   const navContent = (
     <div className="flex h-full flex-col justify-between px-3 py-4">
@@ -202,7 +202,7 @@ export function Sidebar({
               For You
             </span>
             <span className="font-mono text-[11px] tabular-nums text-textMuted">
-              {totalCount}
+              {totalCount ?? "—"}
             </span>
           </button>
 
@@ -341,7 +341,7 @@ export function Sidebar({
                 <span className="truncate">All Papers</span>
               </span>
               <span className="font-mono text-[10.5px] tabular-nums text-textMuted">
-                {allPapersCount}
+                {allPapersCount ?? "—"}
               </span>
             </button>
 
@@ -422,7 +422,7 @@ export function Sidebar({
                     />
                     <span className="truncate">{query.title}</span>
                   </button>
-                  <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                     <button
                       type="button"
                       onClick={() => handleStartEdit(query)}
@@ -499,7 +499,7 @@ export function Sidebar({
           <div className="flex items-center justify-between font-mono text-[10.5px] text-textMuted">
             <span>Session</span>
             <span className="tabular-nums">
-              {readCount}/{totalCount} read
+              {totalCount === null ? `${readCount} read` : `${readCount}/${totalCount} read`}
             </span>
           </div>
           <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-elevated">

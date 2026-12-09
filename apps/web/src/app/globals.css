@@ -9,7 +9,7 @@
   --border-subtle: rgba(31, 29, 26, 0.09);
   --text-primary: #1F1D1A;
   --text-secondary: #57534E;
-  --text-muted: #8C857B;
+  --text-muted: #706A62; /* 4.7–5.4:1 on canvas/surface/elevated (WCAG AA) */
   --accent-signal: #B45309;
   --accent-focus: #0F766E;
   --semantic-pass: #15803D;
@@ -30,7 +30,7 @@ html.dark {
   --border-subtle: rgba(237, 234, 228, 0.085);
   --text-primary: #EDEAE4;
   --text-secondary: #A8A29E;
-  --text-muted: #78716C;
+  --text-muted: #908984; /* 4.6–5.5:1 on canvas/surface/elevated (WCAG AA) */
   --accent-signal: #E5A93C;
   --accent-focus: #2DD4BF;
   --semantic-pass: #4ADE80;

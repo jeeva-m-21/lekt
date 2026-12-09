@@ -8,7 +8,7 @@ export const LEKT_COLORS = {
     borderStrong: "rgba(237, 234, 228, 0.16)",
     textPrimary: "#EDEAE4",
     textSecondary: "#A8A29E",
-    textMuted: "#78716C",
+    textMuted: "#908984", // WCAG AA (≥4.6:1) on every dark background
     accentSignal: "#E5A93C",
     accentFocus: "#2DD4BF",
     semanticPass: "#4ADE80",
@@ -23,7 +23,7 @@ export const LEKT_COLORS = {
     borderStrong: "rgba(31, 29, 26, 0.16)",
     textPrimary: "#1F1D1A",
     textSecondary: "#57534E",
-    textMuted: "#8C857B",
+    textMuted: "#706A62", // WCAG AA (≥4.6:1) on every light background
     accentSignal: "#B45309",
     accentFocus: "#0F766E",
     semanticPass: "#15803D",

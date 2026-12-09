@@ -149,7 +149,7 @@ function sortFeedItems(list: FeedItem[], sort: StreamSort): FeedItem[] {
       const scoreA =
         a.paper.influential_citation_count * 2 + a.paper.citation_count;
       if (scoreB !== scoreA) return scoreB - scoreA;
-      return b.paper.read_time_minutes - a.paper.read_time_minutes;
+      return (b.paper.read_time_minutes ?? 0) - (a.paper.read_time_minutes ?? 0);
     });
   }
   return copy.sort((a, b) => b.ranking_meta.score - a.ranking_meta.score);
@@ -929,11 +929,15 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     ? collections.find((c) => c.id === activeCollectionId)
     : null;
 
-  const allPapersCount = allPapersTotal ?? stats?.total_papers ?? items.length;
-  const displayTotal =
-    activeView === "feed" && streamTotal !== null
-      ? streamTotal
-      : visibleItems.length;
+  // null = not known yet (cold API, nothing cached): show "—", never a misleading 0.
+  const allPapersCount: number | null = allPapersTotal ?? stats?.total_papers ?? null;
+  const unfilteredAll =
+    activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch;
+  // visibleItems is only the loaded page (15 at a time), so it is never the total of a feed view.
+  const displayTotal: number | null =
+    activeView !== "feed"
+      ? visibleItems.length
+      : streamTotal ?? (unfilteredAll ? allPapersCount : null);
 
   const viewTitle =
     activeView === "queue"
@@ -991,7 +995,11 @@ export function FeedList({ items: initialItems }: FeedListProps) {
                   {viewTitle}
                 </h1>
                 <span className="font-mono text-[11px] tabular-nums text-textMuted">
-                  {displayTotal} {displayTotal === 1 ? "paper" : "papers"}
+                  {displayTotal === null
+                    ? isLoadingFeed
+                      ? "Loading…"
+                      : ""
+                    : `${displayTotal} ${displayTotal === 1 ? "paper" : "papers"}`}
                 </span>
                 {mutedCount > 0 && (
                   <button
@@ -1067,7 +1075,7 @@ export function FeedList({ items: initialItems }: FeedListProps) {
           {isLoadingFeed && visibleItems.length === 0 ? (
             <div className="space-y-4">
               <p className="text-[12.5px] text-textMuted">
-                Loading papers from API (cold boots on Render can take up to 50s)...
+                Waking the server. The first load can take up to a minute; after that, papers open instantly.
               </p>
               {[0, 1, 2].map((i) => (
                 <div
