@@ -61,12 +61,27 @@ class Settings(BaseSettings):
     admission_enabled: bool = True
     admission_threshold: float = 0.45
     admission_lookup_cap: int = 1500
+    # Semantic interest via the Fireworks reranker (sources/reranker.py); uses FIREWORKS_API_KEY.
+    admission_reranker_enabled: bool = True
     openalex_api_key: str | None = None
+
+    # Upstash Redis (REST): shared cache + rate limits. Unset → both are skipped (local dev, tests, CI).
+    upstash_redis_rest_url: str | None = None
+    upstash_redis_rest_token: str | None = None
+    rate_limit_per_minute: int = 240
+    rate_limit_auth_per_minute: int = 20
+    cache_ttl_stats: int = 600
+    cache_ttl_paper: int = 3600
+    cache_ttl_search: int = 600
 
     fireworks_api_key: str | None = None
     fireworks_base_url: str = "https://api.fireworks.ai/inference/v1"
     fireworks_embed_model: str = "accounts/fireworks/models/qwen3-embedding-8b"
     fireworks_llm_model: str = "accounts/fireworks/models/minimax-m3p1-flash"
+    fireworks_timeout_seconds: float = 240.0
+    # "low" | "medium" | "high" or an int token budget (Fireworks reasoning_effort)
+    fireworks_reasoning_effort: str | int = "low"
+    fireworks_prompt_version: str = "v2"  # v1 = terse original, v2 = plain-English style guide
 
 
 settings = Settings()

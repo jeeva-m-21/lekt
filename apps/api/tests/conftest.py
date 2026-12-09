@@ -12,6 +12,15 @@ from app.services.sync_bus import sync_bus
 
 
 @pytest.fixture(autouse=True)
+def _no_real_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    # apps/api/.env may hold real Upstash credentials; tests use FakeUpstash or no Redis at all.
+    from app.services import upstash
+
+    monkeypatch.setattr(upstash, "_redis", None)
+    monkeypatch.setattr(upstash, "_configured", True)
+
+
+@pytest.fixture(autouse=True)
 def _reset_state() -> None:
     reset_memory_interaction_store()
     reset_memory_collections_store()

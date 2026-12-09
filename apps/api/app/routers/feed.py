@@ -6,7 +6,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +30,7 @@ from app.schemas import (
     ResultsLayer,
     UserPaperState,
 )
+from app.services.cache import cached_json
 from app.services.enrichment import compute_fallback_embedding, normalize_vector
 from app.services.mock_feed import load_mock_feed, paginate_mock_feed
 from app.services.tts_generator import (
@@ -341,17 +342,21 @@ def _serve_mock_feed(
 async def get_paper_by_id(
     paper_id: UUID,
     db: AsyncSession = Depends(get_db),
-) -> FeedItem:
-    stmt = (
-        select(Paper, PaperCard)
-        .join(PaperCard, PaperCard.paper_id == Paper.id)
-        .where(Paper.id == paper_id)
-    )
-    row = (await db.execute(stmt)).first()
-    if not row:
-        raise HTTPException(status_code=404, detail="Paper not found")
-    paper, card = row
-    return _row_to_feed_item(paper, card, include_full_document=True)
+) -> JSONResponse:
+    async def load() -> dict[str, Any]:
+        stmt = (
+            select(Paper, PaperCard)
+            .join(PaperCard, PaperCard.paper_id == Paper.id)
+            .where(Paper.id == paper_id)
+        )
+        row = (await db.execute(stmt)).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Paper not found")
+        paper, card = row
+        return _row_to_feed_item(paper, card, include_full_document=True).model_dump(mode="json")
+
+    value, hit = await cached_json("paper", [str(paper_id)], ttl=settings.cache_ttl_paper, producer=load)
+    return JSONResponse(value, headers={"X-Cache": "HIT" if hit else "MISS"})
 
 
 @router.get("/audio/{paper_id}.mp3")
@@ -469,8 +474,15 @@ def _apply_reload_rotation(
 
 
 @router.get("/stats")
-async def get_stats(db: AsyncSession | None = Depends(get_db)) -> dict[str, Any]:
+async def get_stats(db: AsyncSession | None = Depends(get_db)) -> JSONResponse:
     """Readable-paper totals for sidebars: overall and per arXiv category (only papers with a card)."""
+    value, hit = await cached_json(
+        "stats", ["v1", db is None], ttl=settings.cache_ttl_stats, producer=lambda: _compute_stats(db)
+    )
+    return JSONResponse(value, headers={"X-Cache": "HIT" if hit else "MISS"})
+
+
+async def _compute_stats(db: AsyncSession | None) -> dict[str, Any]:
     if db is None:
         papers = [i.paper for i in load_mock_feed().items]
         cats: dict[str, int] = {}
@@ -526,7 +538,7 @@ async def get_feed(
         )
 
     if search:
-        try:
+        async def run_search() -> dict[str, Any]:
             ts_query = func.websearch_to_tsquery("english", search)
             search_stmt = (
                 select(Paper, PaperCard)
@@ -539,13 +551,22 @@ async def get_feed(
             if wanted_cats:
                 search_stmt = search_stmt.where(Paper.categories.overlap(wanted_cats))
             found = [_row_to_feed_item(p, c) for p, c in (await db.execute(search_stmt)).all()]
+            return _page(found, cursor, limit).model_dump(mode="json")
+
+        try:
+            value, hit = await cached_json(
+                "search",
+                [search.lower(), sorted(wanted_cats), cursor, limit],
+                ttl=settings.cache_ttl_search,
+                producer=run_search,
+            )
         except (SQLAlchemyError, OSError):
             if not settings.db_fallback_to_mock:
                 raise
             return _serve_mock_feed(
                 query_id=None, cursor=cursor, limit=limit, mode=mode, categories=wanted_cats, q=search
             )
-        return _page(found, cursor, limit)
+        return JSONResponse(value, headers={"X-Cache": "HIT" if hit else "MISS"})
 
     global _feed_cache_ts, _feed_cache_entries
     offset = _parse_offset(cursor)

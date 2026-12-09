@@ -1,7 +1,8 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.middleware import ServerTimingMiddleware, rate_limit
 from app.routers import auth, collections, feed, health, interactions, queries, sync
 
 
@@ -19,15 +20,14 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Server-Timing", "X-Cache", "Retry-After"],
     )
+    app.add_middleware(ServerTimingMiddleware)
 
     app.include_router(health.router)
-    app.include_router(auth.router)
-    app.include_router(feed.router)
-    app.include_router(interactions.router)
-    app.include_router(collections.router)
-    app.include_router(queries.router)
-    app.include_router(sync.router)
+    limited = [Depends(rate_limit)]  # every /v1 route; /health stays unlimited for probes
+    for module in (auth, feed, interactions, collections, queries, sync):
+        app.include_router(module.router, dependencies=limited)
 
     return app
 

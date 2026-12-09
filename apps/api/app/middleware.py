@@ -1,0 +1,74 @@
+"""Cross-cutting HTTP concerns: per-client rate limiting and Server-Timing."""
+
+from __future__ import annotations
+
+import time
+
+from fastapi import HTTPException, Request
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.config import settings
+from app.services.upstash import get_redis
+
+WINDOW_SECONDS = 60
+
+
+def client_ip(request: Request) -> str:
+    """Best-effort client address behind Render's proxy. The first X-Forwarded-For hop can be set
+    by the client, so this limits honest clients and casual abuse, not a determined attacker."""
+    for header in ("cf-connecting-ip", "true-client-ip"):
+        if value := request.headers.get(header):
+            return value.strip()
+    if forwarded := request.headers.get("x-forwarded-for"):
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+async def rate_limit(request: Request) -> None:
+    """Fixed-window counter in Redis: INCR + EXPIRE in one pipelined round trip. Fails open."""
+    redis = get_redis()
+    if redis is None:
+        return
+    if request.url.path.startswith("/v1/auth/"):
+        scope, limit = "auth", settings.rate_limit_auth_per_minute
+    else:
+        scope, limit = "api", settings.rate_limit_per_minute
+
+    now = int(time.time())
+    key = f"lekt:rl:{scope}:{client_ip(request)}:{now // WINDOW_SECONDS}"
+    result = await redis.pipeline([["INCR", key], ["EXPIRE", key, WINDOW_SECONDS + 5]])
+    if not result:
+        return
+    if int(result[0] or 0) > limit:
+        raise HTTPException(
+            status_code=429,
+            detail="rate limit exceeded",
+            headers={
+                "Retry-After": str(max(1, WINDOW_SECONDS - now % WINDOW_SECONDS)),
+                "X-RateLimit-Limit": str(limit),
+                "X-RateLimit-Remaining": "0",
+            },
+        )
+
+
+class ServerTimingMiddleware:
+    """Adds ``Server-Timing: app;dur=<ms>`` (time until the response starts) to every response, so
+    clients and the post-deploy smoke test can separate server time from network time."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = time.perf_counter()
+
+        async def send_with_timing(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                ms = (time.perf_counter() - started) * 1000
+                headers = [*message.get("headers", []), (b"server-timing", f"app;dur={ms:.1f}".encode())]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_timing)

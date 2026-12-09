@@ -38,6 +38,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
           SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           DB_FALLBACK_TO_MOCK: "false"
           STANDALONE_DEV_MODE: "false"
           MAX_CARDS: ${{ github.event.inputs.max_cards || '10' }}
@@ -114,6 +116,10 @@ jobs:
                           print(f"DB commit skipped {paper.arxiv_id}: {type(db_exc).__name__}: {db_exc}")
 
                   print(f"Full-paper upgrades completed: {upgraded}")
+
+              # New/upgraded papers: invalidate every cached API response (one INCR, all instances)
+              from app.services.cache import bump_generation
+              print("Cache generation:", await bump_generation())
 
           asyncio.run(main())
           PY
