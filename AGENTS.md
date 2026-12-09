@@ -97,7 +97,8 @@ apps/api/                      FastAPI + SQLAlchemy async + Alembic (Python 3.12
   app/observability.py                 Sentry init (off without SENTRY_DSN)
   app/services/grounding_eval.py, llm_eval.py   offline evals
   alembic/versions/            0001 schema · 0002 full_document · 0003 sources/upvotes/FTS ·
-                               0004 pending_papers · 0005 `summary` card status
+                               0004 pending_papers · 0005 `summary` card status ·
+                               0006 fix impossible publication dates · 0007 papers.word_count
   evals/                       LLM eval dataset + RESULTS.md
   tests/                       pytest (asyncio_mode=auto); conftest overrides the DB with mock fixtures
 apps/web/                      Next.js 15 App Router, Tailwind, KaTeX
@@ -267,6 +268,8 @@ The OAuth code flow runs **on the API** (`routers/auth.py`) and mints a Lekt ses
 - **Silent LLM failure.** For two weeks every LLM card fell back to raw PDF text labelled "verified" (60 s timeout + uncapped reasoning). Now there's the quality gate, the `summary` status, and the ingest fails when fewer than 50% of upgrades are grounded. Don't weaken any of these.
 - **A stale `DATABASE_URL` secret** once made a manual ingest write to the old Tokyo DB. Check the `Database host:` line in the run log.
 - **Render free tier sleeps** after ~15 min idle (cold start 25–50 s), and `keep-alive.yml` doesn't fix it (GitHub runs the cron every 5–9 h). Clients must render cached data first and fetch in the background.
+- **arXiv's OAI feed misdates re-ingested old papers.** `1906.07774` (June 2019) came back with `<created>2026-11-20</created>`, so 440 of 1,346 local papers showed the wrong year and ranked as new. Every source date now goes through `arxiv_harvester.plausible_published_at` (never later than the month after the arXiv ID's YYMM), and the merge-upsert keeps the earliest date (`LEAST`). Don't trust `created` or a source's "today" fallback.
+- **No placeholder numbers in the UI.** `read_time_minutes` comes from `papers.word_count` (parsed full text, set by the ingest), or is null and the clients hide it. `audio_duration_sec` is estimated from `audio_script` (`reading_time.py`). Every card once showed "12 min / 58 s".
 - **The arXiv export API rate-limits** (429). `sources/arxiv_api.py` retries with backoff; before that, a 429 left every Hugging Face record uncategorised and the gate rejected them all.
 - **Figures are often SVG.** RN `Image` can't render SVG on Android, so mobile uses `expo-image`.
 - **Local CORS**: the API allows `localhost:3000` and the prod origins; set `CORS_ORIGINS` for other ports.

@@ -1,6 +1,6 @@
 # HANDOFF — state of work
 
-**Last updated:** 2026-12-09 (observability added, not yet pushed). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
+**Last updated:** 2026-12-09 (observability + QA fixes committed locally, not yet pushed). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
 
 This file is the only place for in-flight state. Keep it short and current, and rewrite it at the end of every session using the template at the bottom:
 - move finished items into "Recently shipped", with evidence;
@@ -37,10 +37,19 @@ This file is the only place for in-flight state. Keep it short and current, and 
 6. **Observability.** Sentry (projects `lekt-api`, `lekt-web`) with errors, tracing, logs and replay on error only, no user info collected, session-token scrubbing on web. Vercel Web Analytics + Speed Insights.
    - Verified locally against real Sentry: test errors from the API, a web route handler and a browser click all arrived (LEKT-API-1, LEKT-WEB-1, LEKT-WEB-2; since resolved, triggers removed). API frames readable; web client frames minified until source maps upload.
    - `make check` green (API 166 passed).
-7. **Android v0.5.0**: streams, source chips, sort, infinite scroll, clean cards. Not yet opened on a device.
+7. **QA-report fixes** (an external no-browser review of the live site):
+   - Wrong years: arXiv OAI misdates re-ingested old papers. Clamp by arXiv-ID month in every source and the merge; migration 0006 fixes stored rows (local dry run: 440 of 1,346 papers, 120 of them pre-2026; 1906.07774 → 2019-06-01).
+   - Fake "12 min / 58 s" on every card: real read time from `papers.word_count` (migration 0007 backfills from full_document; local: 30 papers, median ~5k words), hidden when unknown; audio length from the script.
+   - Garbled compact abstract (lead labels glued into sentences) and a stray "." under display math, fixed.
+   - Counts disagreed ("15 papers" was the page size): header and sidebar now show the real total, or "—" while loading. No "0 citations" or "2025" fallbacks.
+   - Contrast: muted text #706A62 (light) / #908984 (dark), WCAG AA on every background (web + shared mobile tokens).
+   - Touch: 44 px buttons on coarse pointers, hover-only controls always visible on touch.
+   - Verified: API 179 tests with DB, `make check` green, Playwright screenshots of feed (desktop + 390 px) and reader ("2023 · 59 min read").
+8. **Android v0.5.0**: streams, source chips, sort, infinite scroll, clean cards. Not yet opened on a device.
 
 ## Open: needs the owner
 
+- [ ] **Push = migrations 0006/0007 run on prod at deploy (R4).** 0006 rewrites `published_at` on papers whose date is impossible for their arXiv ID; 0007 adds and backfills `word_count`. Locally 0006 touched 440 rows. The mobile app needs a new APK (v0.5.1) for the read-time/contrast changes.
 - [ ] **Turn on telemetry in production** (the code is a no-op until these are set):
   - Render env: `SENTRY_DSN` (lekt-api DSN, `sentry dsn list jeeva-md/lekt-api`).
   - Vercel env (Production): `NEXT_PUBLIC_SENTRY_DSN` (lekt-web DSN) and `SENTRY_AUTH_TOKEN` (an org auth token with source-map upload scope); then redeploy.
