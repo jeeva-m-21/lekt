@@ -1,5 +1,13 @@
-import type { FeedItem, InteractionType } from "@lekt/shared";
+import type {
+  FeedItem,
+  InteractionType,
+  PaperSource,
+  StreamFeedResponse,
+  StreamSort,
+} from "@lekt/shared";
 import { authHeaders } from "./auth";
+
+export type { PaperSource, StreamFeedResponse, StreamSort };
 
 const DEFAULT_API_URL = "http://127.0.0.1:8001";
 const DEVICE_ID_STORAGE_KEY = "lekt-device-id";
@@ -234,6 +242,106 @@ export async function createQuery(
   }
 }
 
+export async function updateQuery(
+  queryId: string,
+  payload: { title?: string; query_text?: string }
+): Promise<FocusQueryRecord | null> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${getApiBaseUrl()}/v1/queries/${encodeURIComponent(queryId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      signal: controller.signal,
+      body: JSON.stringify(payload),
+    });
+    window.clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    return isFocusQueryRecord(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteQuery(queryId: string): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${getApiBaseUrl()}/v1/queries/${encodeURIComponent(queryId)}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+      signal: controller.signal,
+    });
+    window.clearTimeout(timeout);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface FetchStreamParams {
+  streamId: string;
+  sources?: PaperSource[];
+  sort?: StreamSort;
+  q?: string;
+  cursor?: string | null;
+  limit?: number;
+  signal?: AbortSignal;
+}
+
+export async function fetchStreamPapers(
+  params: FetchStreamParams
+): Promise<StreamFeedResponse | null> {
+  try {
+    const search = new URLSearchParams();
+    if (params.sources && params.sources.length > 0) {
+      search.set("sources", params.sources.join(","));
+    }
+    if (params.sort) {
+      search.set("sort", params.sort);
+    }
+    if (params.q && params.q.trim()) {
+      search.set("q", params.q.trim());
+    }
+    if (params.cursor) {
+      search.set("cursor", params.cursor);
+    }
+    search.set("limit", String(params.limit ?? 15));
+
+    const qs = search.toString();
+    const url = `${getApiBaseUrl()}/v1/streams/${encodeURIComponent(params.streamId)}/papers${qs ? `?${qs}` : ""}`;
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 65000);
+    const onAbort = () => controller.abort();
+    params.signal?.addEventListener("abort", onAbort);
+
+    try {
+      const res = await fetch(url, {
+        method: "GET",
+        headers: authHeaders(),
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as Partial<StreamFeedResponse>;
+      if (!Array.isArray(data.items) || typeof data.total !== "number") {
+        return null;
+      }
+      return {
+        items: data.items,
+        next_cursor: data.next_cursor ?? null,
+        total: data.total,
+      };
+    } finally {
+      window.clearTimeout(timeout);
+      params.signal?.removeEventListener("abort", onAbort);
+    }
+  } catch {
+    return null;
+  }
+}
 const SEEN_IDS_STORAGE_KEY = "lekt_seen_paper_ids";
 const MAX_SEEN_IDS = 45;
 

@@ -5,12 +5,14 @@ import {
   BookCopy,
   BookOpen,
   Folder,
-  Hash,
   Inbox,
   Moon,
+  Pencil,
   Plus,
   Search,
+  Sparkles,
   Sun,
+  Trash2,
   X,
 } from "lucide-react";
 import type { CollectionRecord, FocusQueryRecord } from "../lib/api";
@@ -19,39 +21,28 @@ import { AccountButton } from "@/components/AccountButton";
 
 export type NavView = "feed" | "queue" | "library";
 
-export interface FocusTopic {
-  id: string;
-  label: string;
-  categories: string[];
-}
-
-export const FOCUS_TOPICS: FocusTopic[] = [
-  { id: "all", label: "All Research", categories: [] },
-  { id: "cs.LG", label: "Machine Learning", categories: ["cs.LG"] },
-  { id: "cs.CL", label: "Language & LLMs", categories: ["cs.CL"] },
-  { id: "cs.AR", label: "Systems & Hardware", categories: ["cs.AR"] },
-];
-
-const FOCUS_CATEGORY_CHIPS = ["cs.LG", "cs.CL", "cs.AR"] as const;
-
 interface SidebarProps {
   activeView: NavView;
   onSelectView: (view: NavView) => void;
-  activeTopicId: string;
-  onSelectTopic: (topicId: string) => void;
+  activeStreamId: string;
+  onSelectStream: (streamId: string) => void;
   customQueries: FocusQueryRecord[];
   onCreateQuery: (payload: {
     title: string;
     query_text: string;
-    categories: string[];
   }) => Promise<void> | void;
+  onUpdateQuery: (
+    queryId: string,
+    payload: { title: string; query_text: string }
+  ) => Promise<void> | void;
+  onDeleteQuery: (queryId: string) => Promise<void> | void;
   collections: CollectionRecord[];
   activeCollectionId: string | null;
   onSelectCollection: (collectionId: string | null) => void;
   collectionCounts: Record<string, number>;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  topicCounts: Record<string, number>;
+  allPapersCount: number;
   queueCount: number;
   savedCount: number;
   readCount: number;
@@ -63,17 +54,19 @@ interface SidebarProps {
 export function Sidebar({
   activeView,
   onSelectView,
-  activeTopicId,
-  onSelectTopic,
+  activeStreamId,
+  onSelectStream,
   customQueries,
   onCreateQuery,
+  onUpdateQuery,
+  onDeleteQuery,
   collections,
   activeCollectionId,
   onSelectCollection,
   collectionCounts,
   searchQuery,
   onSearchChange,
-  topicCounts,
+  allPapersCount,
   queueCount,
   savedCount,
   readCount,
@@ -85,14 +78,12 @@ export function Sidebar({
   const [newFocusOpen, setNewFocusOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newQueryText, setNewQueryText] = useState("");
-  const [newCategories, setNewCategories] = useState<string[]>([]);
   const [creatingFocus, setCreatingFocus] = useState(false);
 
-  const toggleCategoryChip = (cat: string) => {
-    setNewCategories((prev) =>
-      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
-    );
-  };
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editQueryText, setEditQueryText] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const handleCreateFocusSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,15 +96,34 @@ export function Sidebar({
       await onCreateQuery({
         title,
         query_text: queryText,
-        categories: newCategories,
       });
       setNewTitle("");
       setNewQueryText("");
-      setNewCategories([]);
       setNewFocusOpen(false);
       onCloseMobile();
     } finally {
       setCreatingFocus(false);
+    }
+  };
+
+  const handleStartEdit = (query: FocusQueryRecord) => {
+    setEditingId(query.id);
+    setEditTitle(query.title);
+    setEditQueryText(query.query_text);
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingId || savingEdit) return;
+    const title = editTitle.trim();
+    const queryText = editQueryText.trim();
+    if (!title || queryText.length < 2) return;
+    setSavingEdit(true);
+    try {
+      await onUpdateQuery(editingId, { title, query_text: queryText });
+      setEditingId(null);
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -240,11 +250,11 @@ export function Sidebar({
           </button>
         </nav>
 
-        {/* Focus Streams */}
+        {/* Streams */}
         <div>
           <div className="flex items-center justify-between px-2.5 pb-1.5">
             <p className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-textMuted">
-              Focus Streams
+              Streams
             </p>
             <button
               type="button"
@@ -253,7 +263,7 @@ export function Sidebar({
               className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium text-textMuted lekt-ease transition-colors hover:bg-elevated hover:text-textPrimary"
             >
               <Plus className="h-3 w-3" />
-              <span>New Focus</span>
+              <span>New Stream</span>
             </button>
           </div>
 
@@ -266,43 +276,23 @@ export function Sidebar({
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Focus title"
-                aria-label="Focus title"
+                placeholder="Stream title"
+                aria-label="Stream title"
                 maxLength={80}
                 required
                 className="h-7 w-full rounded-md border border-borderSubtle bg-canvas px-2 text-[12px] text-textPrimary placeholder:text-textMuted focus:border-accentFocus/50 focus:outline-none"
               />
-              <input
-                type="text"
+              <textarea
                 value={newQueryText}
                 onChange={(e) => setNewQueryText(e.target.value)}
-                placeholder="e.g. efficient speculative decoding"
-                aria-label="Focus query text"
+                placeholder="Describe what papers to surface, e.g. speculative decoding and KV-cache compression"
+                aria-label="Stream description"
+                rows={2}
                 minLength={2}
                 maxLength={500}
                 required
-                className="h-7 w-full rounded-md border border-borderSubtle bg-canvas px-2 text-[12px] text-textPrimary placeholder:text-textMuted focus:border-accentFocus/50 focus:outline-none"
+                className="w-full resize-none rounded-md border border-borderSubtle bg-canvas px-2 py-1.5 text-[12px] text-textPrimary placeholder:text-textMuted focus:border-accentFocus/50 focus:outline-none"
               />
-              <div className="flex flex-wrap gap-1">
-                {FOCUS_CATEGORY_CHIPS.map((cat) => {
-                  const selected = newCategories.includes(cat);
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => toggleCategoryChip(cat)}
-                      aria-pressed={selected}
-                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] lekt-ease transition-colors ${
-                        selected
-                          ? "bg-accentFocus/20 text-accentFocus"
-                          : "bg-elevated text-textMuted hover:text-textPrimary"
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  );
-                })}
-              </div>
               <div className="flex items-center justify-end gap-1.5 pt-0.5">
                 <button
                   type="button"
@@ -327,70 +317,132 @@ export function Sidebar({
           )}
 
           <div className="space-y-0.5">
-            {FOCUS_TOPICS.map((topic) => {
-              const active = activeTopicId === topic.id && activeView === "feed";
-              const count = topicCounts[topic.id] ?? 0;
-              return (
-                <button
-                  key={topic.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectView("feed");
-                    onSelectTopic(topic.id);
-                    onCloseMobile();
-                  }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[13px] lekt-ease transition-colors duration-150 ${
-                    active
-                      ? "bg-elevated/80 font-medium text-textPrimary"
-                      : "text-textSecondary hover:bg-elevated/40 hover:text-textPrimary"
+            <button
+              type="button"
+              onClick={() => {
+                onSelectView("feed");
+                onSelectStream("all");
+                onCloseMobile();
+              }}
+              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[13px] lekt-ease transition-colors duration-150 ${
+                activeStreamId === "all" && activeView === "feed"
+                  ? "bg-elevated/80 font-medium text-textPrimary"
+                  : "text-textSecondary hover:bg-elevated/40 hover:text-textPrimary"
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <Sparkles
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    activeStreamId === "all" && activeView === "feed"
+                      ? "text-accentSignal"
+                      : "text-textMuted"
                   }`}
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <Hash
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-accentSignal" : "text-textMuted"
-                      }`}
-                    />
-                    <span className="truncate">{topic.label}</span>
-                  </span>
-                  <span className="font-mono text-[10.5px] tabular-nums text-textMuted">
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
+                />
+                <span className="truncate">All Papers</span>
+              </span>
+              <span className="font-mono text-[10.5px] tabular-nums text-textMuted">
+                {allPapersCount}
+              </span>
+            </button>
 
             {customQueries.map((query) => {
-              const active = activeTopicId === query.id && activeView === "feed";
-              const count = topicCounts[query.id] ?? 0;
+              const active = activeStreamId === query.id && activeView === "feed";
+              if (editingId === query.id) {
+                return (
+                  <form
+                    key={query.id}
+                    onSubmit={handleEditSubmit}
+                    className="mx-1 my-1 space-y-2 rounded-xl border border-borderSubtle bg-surface p-2.5"
+                  >
+                    <input
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      aria-label="Edit stream title"
+                      maxLength={80}
+                      required
+                      className="h-7 w-full rounded-md border border-borderSubtle bg-canvas px-2 text-[12px] text-textPrimary focus:border-accentFocus/50 focus:outline-none"
+                    />
+                    <textarea
+                      value={editQueryText}
+                      onChange={(e) => setEditQueryText(e.target.value)}
+                      aria-label="Edit stream description"
+                      rows={2}
+                      minLength={2}
+                      maxLength={500}
+                      required
+                      className="w-full resize-none rounded-md border border-borderSubtle bg-canvas px-2 py-1.5 text-[12px] text-textPrimary focus:border-accentFocus/50 focus:outline-none"
+                    />
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="rounded-md px-2 py-1 text-[11px] text-textMuted hover:text-textPrimary"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={
+                          savingEdit ||
+                          !editTitle.trim() ||
+                          editQueryText.trim().length < 2
+                        }
+                        className="rounded-md bg-textPrimary px-2.5 py-1 text-[11px] font-medium text-canvas disabled:opacity-40"
+                      >
+                        {savingEdit ? "Saving..." : "Save"}
+                      </button>
+                    </div>
+                  </form>
+                );
+              }
               return (
-                <button
+                <div
                   key={query.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectView("feed");
-                    onSelectTopic(query.id);
-                    onCloseMobile();
-                  }}
-                  title={query.query_text}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[13px] lekt-ease transition-colors duration-150 ${
+                  className={`group flex items-center justify-between rounded-lg pr-1 lekt-ease transition-colors duration-150 ${
                     active
                       ? "bg-elevated/80 font-medium text-textPrimary"
                       : "text-textSecondary hover:bg-elevated/40 hover:text-textPrimary"
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <Hash
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectView("feed");
+                      onSelectStream(query.id);
+                      onCloseMobile();
+                    }}
+                    title={query.query_text}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-[13px]"
+                  >
+                    <Sparkles
                       className={`h-3.5 w-3.5 shrink-0 ${
                         active ? "text-accentFocus" : "text-textMuted"
                       }`}
                     />
                     <span className="truncate">{query.title}</span>
-                  </span>
-                  <span className="font-mono text-[10.5px] tabular-nums text-textMuted">
-                    {count}
-                  </span>
-                </button>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => handleStartEdit(query)}
+                      aria-label={`Edit stream ${query.title}`}
+                      title="Edit stream"
+                      className="rounded p-1 text-textMuted hover:bg-elevated hover:text-textPrimary"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteQuery(query.id)}
+                      aria-label={`Delete stream ${query.title}`}
+                      title="Delete stream"
+                      className="rounded p-1 text-textMuted hover:bg-elevated hover:text-semanticWarn"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
               );
             })}
           </div>

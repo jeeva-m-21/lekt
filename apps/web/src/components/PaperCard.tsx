@@ -162,6 +162,17 @@ export function PaperCard({
   const venueOrCat = paper.venue ?? paper.categories[0] ?? "arXiv";
   const year = paper.published_at.slice(0, 4);
   const primaryMetric = card.hook.highlight_metric ?? card.impact_badge;
+  const sourceBadges = Array.from(
+    new Set(
+      (paper.sources ?? []).map((src) => {
+        const lower = src.toLowerCase();
+        if (lower === "huggingface") return "HF";
+        if (lower === "hackernews") return "HN";
+        if (lower === "arxiv") return "arXiv";
+        return src;
+      })
+    )
+  );
 
   const currentLayer = card[activeTab];
   const bullets = currentLayer.bullets.slice(0, 3);
@@ -195,19 +206,42 @@ export function PaperCard({
       >
         {/* 1. Quiet Single-Line Metadata */}
         <div className="flex items-center justify-between gap-3 text-[12px]">
-          <p className="truncate text-textMuted">
-            <span className="font-medium text-textSecondary">{venueOrCat}</span>
-            <span className="mx-1.5">·</span>
-            <span>{authorSummary}</span>
-            <span className="mx-1.5">·</span>
-            <span className="tabular-nums">{year}</span>
-          </p>
-
-          {primaryMetric && (
-            <span className="shrink-0 font-mono text-[11px] font-medium tabular-nums text-accentSignal">
-              {primaryMetric}
+          <div className="flex min-w-0 items-center gap-1.5 truncate text-textMuted">
+            <span className="truncate">
+              <span className="font-medium text-textSecondary">{venueOrCat}</span>
+              <span className="mx-1.5">·</span>
+              <span>{authorSummary}</span>
+              <span className="mx-1.5">·</span>
+              <span className="tabular-nums">{year}</span>
             </span>
-          )}
+            {sourceBadges.map((badge) => (
+              <span
+                key={badge}
+                className="shrink-0 rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] font-medium text-textSecondary"
+              >
+                {badge}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {paper.upvotes > 0 && (
+              <span
+                className="font-mono text-[11px] font-medium tabular-nums text-accentSignal"
+                title={`${paper.upvotes} community upvotes`}
+              >
+                ▲ {paper.upvotes}
+              </span>
+            )}
+            {paper.upvotes > 0 && primaryMetric && (
+              <span className="text-textMuted">·</span>
+            )}
+            {primaryMetric && (
+              <span className="font-mono text-[11px] font-medium tabular-nums text-accentSignal">
+                {primaryMetric}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* 2. Editorial Title (Click to open Reading Mode) */}

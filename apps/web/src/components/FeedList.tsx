@@ -6,24 +6,28 @@ import { Menu } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
 import {
   createQuery,
+  deleteQuery,
   fetchCollections,
-  fetchFeed,
   fetchQueries,
   fetchStats,
+  fetchStreamPapers,
   fetchSyncDelta,
   getDeviceId,
   savePaperToCollection,
   sendInteraction,
+  updateQuery,
   type CollectionRecord,
   type FeedStats,
   type FocusQueryRecord,
-  type RankingMode,
+  type PaperSource,
+  type StreamFeedResponse,
+  type StreamSort,
 } from "../lib/api";
 import { useSyncStream } from "../lib/useSyncStream";
 import { PaperCard } from "./PaperCard";
 import { ReaderPane } from "./ReaderPane";
 import { SaveModal } from "./SaveModal";
-import { FOCUS_TOPICS, Sidebar, type NavView } from "./Sidebar";
+import { Sidebar, type NavView } from "./Sidebar";
 
 interface FeedListProps {
   items: FeedItem[];
@@ -35,10 +39,17 @@ const DEFAULT_COLLECTIONS: CollectionRecord[] = [
   { id: "test-time-compute", name: "Test-Time Compute" },
 ];
 
-const RANKING_MODES: ReadonlyArray<{ key: RankingMode; label: string }> = [
+const SOURCE_OPTIONS: ReadonlyArray<{ key: PaperSource; label: string }> = [
+  { key: "arxiv", label: "arXiv" },
+  { key: "huggingface", label: "Hugging Face" },
+  { key: "hackernews", label: "Hacker News" },
+];
+
+const SORT_OPTIONS: ReadonlyArray<{ key: StreamSort; label: string }> = [
+  { key: "relevance", label: "Relevance" },
+  { key: "newest", label: "Newest" },
   { key: "trending", label: "Trending" },
-  { key: "balanced", label: "Balanced" },
-  { key: "deep", label: "Deep" },
+  { key: "cited", label: "Most Cited" },
 ];
 
 const STORAGE_KEYS = {
@@ -111,16 +122,27 @@ function matchesCustomQuery(item: FeedItem, query: FocusQueryRecord): boolean {
   return tokens.some((token) => haystack.includes(token));
 }
 
-function sortFeedItems(list: FeedItem[], mode: RankingMode): FeedItem[] {
+function sortFeedItems(list: FeedItem[], sort: StreamSort): FeedItem[] {
   const copy = [...list];
-  if (mode === "trending") {
+  if (sort === "newest") {
     return copy.sort(
       (a, b) =>
         new Date(b.paper.published_at).getTime() -
         new Date(a.paper.published_at).getTime()
     );
   }
-  if (mode === "deep") {
+  if (sort === "trending") {
+    return copy.sort((a, b) => {
+      if (b.paper.upvotes !== a.paper.upvotes) {
+        return b.paper.upvotes - a.paper.upvotes;
+      }
+      return (
+        new Date(b.paper.published_at).getTime() -
+        new Date(a.paper.published_at).getTime()
+      );
+    });
+  }
+  if (sort === "cited") {
     return copy.sort((a, b) => {
       const scoreB =
         b.paper.influential_citation_count * 2 + b.paper.citation_count;
@@ -133,21 +155,62 @@ function sortFeedItems(list: FeedItem[], mode: RankingMode): FeedItem[] {
   return copy.sort((a, b) => b.ranking_meta.score - a.ranking_meta.score);
 }
 
+const STREAM_CACHE_PREFIX = "lekt-stream-cache:";
+
+function clearStreamSessionCache(streamId?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i);
+      if (!key || !key.startsWith(STREAM_CACHE_PREFIX)) continue;
+      if (!streamId || key.startsWith(`${STREAM_CACHE_PREFIX}${streamId}:`)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function FeedList({ items: initialItems }: FeedListProps) {
   const router = useRouter();
   const [activeView, setActiveView] = useState<NavView>("feed");
-  const [activeTopicId, setActiveTopicId] = useState<string>("all");
+  const [activeStreamId, setActiveStreamId] = useState<string>("all");
+  const [selectedSources, setSelectedSources] = useState<PaperSource[]>([]);
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
     null
   );
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [rankingMode, setRankingMode] = useState<RankingMode>("balanced");
+  const [sort, setSort] = useState<StreamSort>("relevance");
   const [customQueries, setCustomQueries] = useState<FocusQueryRecord[]>([]);
-  const [remoteFeedItems, setRemoteFeedItems] = useState<FeedItem[] | null>(
-    null
+  const [streamState, setStreamState] = useState<{
+    key: string;
+    items: FeedItem[];
+    nextCursor: string | null;
+    total: number;
+  } | null>(
+    initialItems.length > 0
+      ? {
+          key: `${STREAM_CACHE_PREFIX}all::relevance:`,
+          items: initialItems,
+          nextCursor: null,
+          total: initialItems.length,
+        }
+      : null
   );
+  const [allPapersTotal, setAllPapersTotal] = useState<number | null>(null);
+  const [streamOffline, setStreamOffline] = useState<boolean>(false);
+  const [streamRefreshNonce, setStreamRefreshNonce] = useState(0);
   const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(initialItems.length === 0);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const streamRequestIdRef = useRef(0);
 
   const [activeId, setActiveId] = useState<string | null>(
     initialItems[0]?.paper.id ?? null
@@ -301,29 +364,24 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     }
 
     void fetchQueries().then((remote) => {
-      if (!remote || remote.length === 0) return;
-      setCustomQueries((prev) => {
-        const merged = [...prev];
-        for (const q of remote) {
-          if (
-            !merged.some(
-              (m) =>
-                m.id === q.id ||
-                m.title.toLowerCase() === q.title.toLowerCase()
-            )
-          ) {
-            merged.push(q);
-          }
-        }
-        writeStoredJson(STORAGE_KEYS.customQueries, merged);
-        return merged;
+      if (!remote) return;
+      setCustomQueries(() => {
+        writeStoredJson(STORAGE_KEYS.customQueries, remote);
+        return remote;
       });
     });
   }, []);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
   const activeCustomQuery = useMemo(
-    () => customQueries.find((q) => q.id === activeTopicId) ?? null,
-    [customQueries, activeTopicId]
+    () => customQueries.find((q) => q.id === activeStreamId) ?? null,
+    [customQueries, activeStreamId]
   );
 
   const lastSyncTsRef = useRef<string>(new Date().toISOString());
@@ -389,11 +447,23 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     void fetchStats().then((s) => s && setStats(s));
   }, []);
 
+  const sourcesKey = useMemo(
+    () => [...selectedSources].sort().join(","),
+    [selectedSources]
+  );
+
+  const streamCacheKey = `${STREAM_CACHE_PREFIX}${activeStreamId}:${sourcesKey}:${sort}:${debouncedSearch}`;
+  const currentStream =
+    streamState && streamState.key === streamCacheKey ? streamState : null;
+  const streamItems = currentStream?.items ?? null;
+  const streamTotal = currentStream?.total ?? null;
+  const nextCursor = currentStream?.nextCursor ?? null;
+
   useEffect(() => {
-    if (!remoteFeedItems || remoteFeedItems.length === 0) return;
+    if (!streamItems || streamItems.length === 0) return;
     setKnownItems((prev) => {
       const next = { ...prev };
-      for (const item of remoteFeedItems) next[item.paper.id] = item;
+      for (const item of streamItems) next[item.paper.id] = item;
       // keep the newest MAX_KNOWN_ITEMS so localStorage stays small
       const trimmed = Object.values(next)
         .sort((a, b) => b.paper.published_at.localeCompare(a.paper.published_at))
@@ -401,7 +471,7 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       writeStoredJson(STORAGE_KEYS.knownItems, trimmed);
       return Object.fromEntries(trimmed.map((i) => [i.paper.id, i]));
     });
-  }, [remoteFeedItems]);
+  }, [streamItems]);
 
   useSyncStream({
     onDelta: () => {
@@ -409,21 +479,30 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     },
   });
 
-  // Fetch server-ranked feed when ranking mode or active custom query changes (with sessionStorage cache so Back nav doesn't reload/shuffle)
+  // Fetch page 1 of the active stream whenever stream, sources, sort, or search changes
   useEffect(() => {
     if (activeView !== "feed") return;
-    let cancelled = false;
-    const cacheKey = `lekt-feed-cache:${rankingMode}:${activeCustomQuery?.id ?? "default"}`;
+    const reqId = ++streamRequestIdRef.current;
+    const controller = new AbortController();
 
     if (typeof window !== "undefined") {
       try {
-        const raw = window.sessionStorage.getItem(cacheKey);
+        const raw = window.sessionStorage.getItem(streamCacheKey);
         if (raw) {
-          const cached = JSON.parse(raw) as FeedItem[];
-          if (Array.isArray(cached) && cached.length > 0) {
-            setRemoteFeedItems(cached);
+          const cached = JSON.parse(raw) as StreamFeedResponse;
+          if (cached && Array.isArray(cached.items) && typeof cached.total === "number") {
+            setStreamState({
+              key: streamCacheKey,
+              items: cached.items,
+              nextCursor: cached.next_cursor ?? null,
+              total: cached.total,
+            });
+            setStreamOffline(false);
+            if (activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch) {
+              setAllPapersTotal(cached.total);
+            }
             setIsLoadingFeed(false);
-            return;
+            return () => controller.abort();
           }
         }
       } catch {
@@ -431,33 +510,139 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       }
     }
 
-    setIsLoadingFeed(items.length === 0);
-    void fetchFeed({
-      queryId: activeCustomQuery?.id,
-      mode: rankingMode,
+    setStreamOffline(false);
+    setIsLoadingFeed(true);
+    setIsLoadingMore(false);
+
+    void fetchStreamPapers({
+      streamId: activeStreamId,
+      sources: selectedSources,
+      sort,
+      q: debouncedSearch,
+      limit: 15,
+      signal: controller.signal,
     })
-      .then((remote) => {
-        if (cancelled) return;
-        if (remote && remote.length > 0) {
-          setRemoteFeedItems(remote);
+      .then((res) => {
+        if (controller.signal.aborted || reqId !== streamRequestIdRef.current) return;
+        if (res) {
+          setStreamState({
+            key: streamCacheKey,
+            items: res.items,
+            nextCursor: res.next_cursor,
+            total: res.total,
+          });
+          setStreamOffline(false);
+          if (activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch) {
+            setAllPapersTotal(res.total);
+          }
           if (typeof window !== "undefined") {
             try {
-              window.sessionStorage.setItem(cacheKey, JSON.stringify(remote));
+              window.sessionStorage.setItem(streamCacheKey, JSON.stringify(res));
             } catch {
               // ignore storage quota errors
             }
           }
         } else {
-          setRemoteFeedItems(null);
+          setStreamOffline(true);
         }
       })
       .finally(() => {
-        if (!cancelled) setIsLoadingFeed(false);
+        if (!controller.signal.aborted && reqId === streamRequestIdRef.current) {
+          setIsLoadingFeed(false);
+        }
       });
+
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [activeView, activeCustomQuery?.id, rankingMode]);
+  }, [
+    activeView,
+    activeStreamId,
+    selectedSources,
+    sourcesKey,
+    sort,
+    debouncedSearch,
+    streamCacheKey,
+    streamRefreshNonce,
+  ]);
+
+  const loadMore = useCallback(async () => {
+    if (activeView !== "feed" || !nextCursor || isLoadingFeed || isLoadingMore) {
+      return;
+    }
+    const reqId = streamRequestIdRef.current;
+    setIsLoadingMore(true);
+    try {
+      const res = await fetchStreamPapers({
+        streamId: activeStreamId,
+        sources: selectedSources,
+        sort,
+        q: debouncedSearch,
+        cursor: nextCursor,
+        limit: 15,
+      });
+      if (!res || reqId !== streamRequestIdRef.current) return;
+      setStreamState((prev) => {
+        const existing = prev && prev.key === streamCacheKey ? prev.items : [];
+        const seen = new Set(existing.map((i) => i.paper.id));
+        const merged = [...existing, ...res.items.filter((i) => !seen.has(i.paper.id))];
+        if (typeof window !== "undefined") {
+          try {
+            const payload: StreamFeedResponse = {
+              items: merged,
+              next_cursor: res.next_cursor,
+              total: res.total,
+            };
+            window.sessionStorage.setItem(streamCacheKey, JSON.stringify(payload));
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+        return {
+          key: streamCacheKey,
+          items: merged,
+          nextCursor: res.next_cursor,
+          total: res.total,
+        };
+      });
+    } finally {
+      if (reqId === streamRequestIdRef.current) {
+        setIsLoadingMore(false);
+      }
+    }
+  }, [
+    activeView,
+    nextCursor,
+    isLoadingFeed,
+    isLoadingMore,
+    activeStreamId,
+    selectedSources,
+    sort,
+    debouncedSearch,
+    streamCacheKey,
+  ]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (
+      !el ||
+      activeView !== "feed" ||
+      !nextCursor ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void loadMore();
+        }
+      },
+      { rootMargin: "300px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeView, nextCursor, loadMore]);
 
   const handleToggleLike = (paperId: string) => {
     const nextValue = !likedIds[paperId];
@@ -557,10 +742,9 @@ export function FeedList({ items: initialItems }: FeedListProps) {
   const handleCreateQuery = async (payload: {
     title: string;
     query_text: string;
-    categories: string[];
   }) => {
     const filters = {
-      categories: payload.categories,
+      categories: [],
       oa_only: true,
     };
     const remote = await createQuery({
@@ -586,8 +770,49 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       writeStoredJson(STORAGE_KEYS.customQueries, next);
       return next;
     });
+    clearStreamSessionCache(created.id);
     setActiveView("feed");
-    setActiveTopicId(created.id);
+    setSort("relevance");
+    setActiveStreamId(created.id);
+  };
+
+  const handleUpdateQuery = async (
+    queryId: string,
+    payload: { title: string; query_text: string }
+  ) => {
+    const updated = await updateQuery(queryId, payload);
+    setCustomQueries((prev) => {
+      const next = prev.map((q) =>
+        q.id === queryId
+          ? updated ?? { ...q, title: payload.title, query_text: payload.query_text }
+          : q
+      );
+      writeStoredJson(STORAGE_KEYS.customQueries, next);
+      return next;
+    });
+    clearStreamSessionCache(queryId);
+    if (activeStreamId === queryId) {
+      setStreamRefreshNonce((n) => n + 1);
+    }
+  };
+
+  const handleDeleteQuery = async (queryId: string) => {
+    await deleteQuery(queryId);
+    setCustomQueries((prev) => {
+      const next = prev.filter((q) => q.id !== queryId);
+      writeStoredJson(STORAGE_KEYS.customQueries, next);
+      return next;
+    });
+    clearStreamSessionCache(queryId);
+    if (activeStreamId === queryId) {
+      setActiveStreamId("all");
+    }
+  };
+
+  const toggleSource = (source: PaperSource) => {
+    setSelectedSources((prev) =>
+      prev.includes(source) ? prev.filter((s) => s !== source) : [...prev, source]
+    );
   };
 
   const openReader = (id: string) => {
@@ -597,30 +822,6 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     });
     router.push(`/paper/${id}`);
   };
-
-  const activeTopic =
-    FOCUS_TOPICS.find((t) => t.id === activeTopicId) ?? FOCUS_TOPICS[0];
-
-  const topicCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: stats?.total_papers ?? items.length };
-    for (const topic of FOCUS_TOPICS) {
-      if (topic.categories.length === 0) continue;
-      const loaded = items.filter((item) =>
-        item.paper.categories.some((c) => topic.categories.includes(c))
-      ).length;
-      // server totals cover the whole library; single-category topics map 1:1
-      const server = stats
-        ? topic.categories.reduce((sum, c) => sum + (stats.categories[c] ?? 0), 0)
-        : 0;
-      counts[topic.id] = Math.max(server, loaded);
-    }
-    for (const query of customQueries) {
-      counts[query.id] = items.filter((item) =>
-        matchesCustomQuery(item, query)
-      ).length;
-    }
-    return counts;
-  }, [items, customQueries, stats]);
 
   const collectionCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -633,9 +834,21 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     return counts;
   }, [collections, paperCollections]);
 
+  const canShowColdBootCache =
+    activeView === "feed" &&
+    streamItems === null &&
+    !streamOffline &&
+    activeStreamId === "all" &&
+    selectedSources.length === 0 &&
+    !debouncedSearch &&
+    sort === "relevance";
+
   const visibleItems = useMemo(() => {
-    const sourceItems =
-      activeView === "feed" && remoteFeedItems ? remoteFeedItems : items;
+    const usingServerStream = activeView === "feed" && streamItems !== null;
+    if (activeView === "feed" && !usingServerStream && !streamOffline && !canShowColdBootCache) {
+      return [];
+    }
+    const sourceItems = usingServerStream ? streamItems : items;
 
     let list = sourceItems.filter((item) => {
       const primaryCat = item.paper.categories[0];
@@ -652,43 +865,49 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       } else {
         list = list.filter((item) => savedIds[item.paper.id]);
       }
-    } else if (activeCustomQuery) {
-      if (!remoteFeedItems) {
+    } else if (!usingServerStream) {
+      // Offline / fallback path if API is unreachable
+      if (selectedSources.length > 0) {
+        list = list.filter((item) =>
+          item.paper.sources.some((s) =>
+            selectedSources.includes(s as PaperSource)
+          )
+        );
+      }
+      if (activeCustomQuery) {
         list = list.filter((item) => matchesCustomQuery(item, activeCustomQuery));
       }
-    } else if (activeTopic.categories.length > 0) {
-      list = list.filter((item) =>
-        item.paper.categories.some((c) => activeTopic.categories.includes(c))
-      );
     }
 
-    const q = searchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (item) =>
-          item.paper.title.toLowerCase().includes(q) ||
-          item.card.hook.text.toLowerCase().includes(q) ||
-          item.paper.authors.some((a) => a.name.toLowerCase().includes(q))
-      );
+    if (!usingServerStream) {
+      const q = searchQuery.trim().toLowerCase();
+      if (q) {
+        list = list.filter(
+          (item) =>
+            item.paper.title.toLowerCase().includes(q) ||
+            item.card.hook.text.toLowerCase().includes(q) ||
+            item.paper.authors.some((a) => a.name.toLowerCase().includes(q))
+        );
+      }
+      return sortFeedItems(list, sort);
     }
 
-    if (activeView === "feed" && remoteFeedItems) {
-      return list;
-    }
-    return sortFeedItems(list, rankingMode);
+    return list;
   }, [
     items,
-    remoteFeedItems,
+    streamItems,
+    streamOffline,
+    canShowColdBootCache,
     mutedCategories,
     activeView,
     activeCollectionId,
     activeCustomQuery,
-    activeTopic,
+    selectedSources,
     bookmarkedIds,
     savedIds,
     paperCollections,
     searchQuery,
-    rankingMode,
+    sort,
   ]);
 
   const readerItem = useMemo(
@@ -710,6 +929,12 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     ? collections.find((c) => c.id === activeCollectionId)
     : null;
 
+  const allPapersCount = allPapersTotal ?? stats?.total_papers ?? items.length;
+  const displayTotal =
+    activeView === "feed" && streamTotal !== null
+      ? streamTotal
+      : visibleItems.length;
+
   const viewTitle =
     activeView === "queue"
       ? "Reading Queue"
@@ -719,28 +944,30 @@ export function FeedList({ items: initialItems }: FeedListProps) {
           : "Library"
         : activeCustomQuery
           ? activeCustomQuery.title
-          : activeTopic.label;
+          : "All Papers";
 
   return (
     <div className="flex min-h-screen bg-canvas text-textPrimary">
       <Sidebar
         activeView={activeView}
         onSelectView={setActiveView}
-        activeTopicId={activeTopicId}
-        onSelectTopic={setActiveTopicId}
+        activeStreamId={activeStreamId}
+        onSelectStream={setActiveStreamId}
         customQueries={customQueries}
         onCreateQuery={handleCreateQuery}
+        onUpdateQuery={handleUpdateQuery}
+        onDeleteQuery={handleDeleteQuery}
         collections={collections}
         activeCollectionId={activeCollectionId}
         onSelectCollection={setActiveCollectionId}
         collectionCounts={collectionCounts}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        topicCounts={topicCounts}
+        allPapersCount={allPapersCount}
         queueCount={queueCount}
         savedCount={savedCount}
         readCount={readCount}
-        totalCount={stats?.total_papers ?? items.length}
+        totalCount={allPapersCount}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
       />
@@ -748,62 +975,93 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       {/* Center Feed Column */}
       <main className="min-w-0 flex-1">
         <div className="mx-auto w-full max-w-[640px] px-4 py-6 sm:px-6">
-          {/* Quiet Context Bar */}
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(true)}
-                aria-label="Open navigation"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-borderSubtle bg-surface text-textSecondary lg:hidden"
-              >
-                <Menu className="h-4 w-4" />
-              </button>
-              <h1 className="text-[14px] font-medium text-textPrimary">
-                {viewTitle}
-              </h1>
-              {mutedCount > 0 && (
+          {/* Stream Toolbar */}
+          <div className="mb-5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setMutedCategories({})}
-                  className="rounded-md bg-elevated px-2 py-0.5 font-mono text-[10.5px] text-textMuted lekt-ease transition-colors hover:text-textPrimary"
+                  onClick={() => setMobileNavOpen(true)}
+                  aria-label="Open navigation"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-borderSubtle bg-surface text-textSecondary lg:hidden"
                 >
-                  {mutedCount} muted · Reset
+                  <Menu className="h-4 w-4" />
                 </button>
-              )}
+                <h1 className="text-[15px] font-medium text-textPrimary">
+                  {viewTitle}
+                </h1>
+                <span className="font-mono text-[11px] tabular-nums text-textMuted">
+                  {displayTotal} {displayTotal === 1 ? "paper" : "papers"}
+                </span>
+                {mutedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMutedCategories({})}
+                    className="rounded-md bg-elevated px-2 py-0.5 font-mono text-[10.5px] text-textMuted lekt-ease transition-colors hover:text-textPrimary"
+                  >
+                    {mutedCount} muted · Reset
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label htmlFor="feed-sort" className="sr-only">
+                  Sort papers
+                </label>
+                <select
+                  id="feed-sort"
+                  aria-label="Sort papers"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as StreamSort)}
+                  className="h-7 rounded-lg border border-borderSubtle bg-surface px-2.5 text-[11.5px] font-medium text-textPrimary focus:border-accentFocus/50 focus:outline-none"
+                >
+                  {SORT_OPTIONS.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      Sort: {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            {activeView === "feed" && (
               <div
                 role="group"
-                aria-label="Ranking mode"
-                className="inline-flex rounded-lg bg-elevated p-0.5"
+                aria-label="Filter by source"
+                className="flex flex-wrap items-center gap-1.5"
               >
-                {RANKING_MODES.map((mode) => {
-                  const selected = rankingMode === mode.key;
+                <button
+                  type="button"
+                  onClick={() => setSelectedSources([])}
+                  aria-pressed={selectedSources.length === 0}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium lekt-ease transition-colors ${
+                    selectedSources.length === 0
+                      ? "border-textPrimary bg-textPrimary text-canvas"
+                      : "border-borderSubtle bg-surface text-textSecondary hover:border-textPrimary/30 hover:text-textPrimary"
+                  }`}
+                >
+                  All sources
+                </button>
+                {SOURCE_OPTIONS.map((opt) => {
+                  const selected = selectedSources.includes(opt.key);
                   return (
                     <button
-                      key={mode.key}
+                      key={opt.key}
                       type="button"
-                      onClick={() => setRankingMode(mode.key)}
+                      onClick={() => toggleSource(opt.key)}
                       aria-pressed={selected}
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium lekt-ease transition-all duration-150 ${
+                      className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium lekt-ease transition-colors ${
                         selected
-                          ? "bg-surface text-textPrimary shadow-sm"
-                          : "text-textMuted hover:text-textSecondary"
+                          ? "border-accentSignal/70 bg-accentSignal/15 text-accentSignal"
+                          : "border-borderSubtle bg-surface text-textSecondary hover:border-textPrimary/30 hover:text-textPrimary"
                       }`}
                     >
-                      {mode.label}
+                      {opt.label}
                     </button>
                   );
                 })}
               </div>
-
-              <span className="font-mono text-[11px] tabular-nums text-textMuted">
-                {visibleItems.length}{" "}
-                {visibleItems.length === 1 ? "paper" : "papers"}
-              </span>
-            </div>
+            )}
           </div>
 
           {isLoadingFeed && visibleItems.length === 0 ? (
@@ -829,8 +1087,8 @@ export function FeedList({ items: initialItems }: FeedListProps) {
                 Nothing matches
               </p>
               <p className="mt-1 text-[13px] text-textMuted">
-                {searchQuery
-                  ? "Try clearing your filter query."
+                {searchQuery || selectedSources.length > 0
+                  ? "Try clearing your search or source filters."
                   : activeView === "queue"
                     ? "Bookmark any paper card to add it to your reading queue."
                     : activeView === "library" && activeCollection
@@ -868,6 +1126,32 @@ export function FeedList({ items: initialItems }: FeedListProps) {
                   onMuteTopic={() => handleMuteTopic(item.paper.categories[0])}
                 />
               ))}
+
+              {activeView === "feed" && (
+                <>
+                  <div ref={sentinelRef} className="h-2" aria-hidden="true" />
+                  {isLoadingMore && (
+                    <div className="space-y-3" aria-label="Loading more papers">
+                      {[0, 1].map((i) => (
+                        <div
+                          key={i}
+                          className="space-y-2.5 rounded-2xl border border-borderSubtle bg-surface p-5"
+                        >
+                          <div className="h-3 w-36 animate-pulse rounded bg-elevated" />
+                          <div className="h-5 w-3/4 animate-pulse rounded bg-elevated" />
+                          <div className="h-4 w-full animate-pulse rounded bg-elevated" />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {!isLoadingMore && nextCursor === null && (
+                    <p className="py-4 text-center font-mono text-[11px] text-textMuted">
+                      End of stream · {visibleItems.length}{" "}
+                      {visibleItems.length === 1 ? "paper" : "papers"}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
