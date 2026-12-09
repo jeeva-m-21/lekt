@@ -35,6 +35,10 @@ a quote from the paper, and a verifier checks the quote and every number before 
 
 Measured on the live system, December 2026. Method and raw tables are linked in each section.
 
+<p align="center">
+  <img src="docs/diagrams/metrics.png" alt="Lekt in numbers: grounding gate raises fully grounded cards from 58% to 95%; Redis cache hits cut server time 4.0x (papers) and 5.2x (search); the card quality gate cut malformed cards from 34% to 0%; moving the database next to the API cut DB round trips 150 to 19 ms and page loads from 1.4-1.6 s to 0.35 s." width="100%" />
+</p>
+
 - **Grounding gate:** card-level grounding **58% → 95%** (claim faithfulness 97% → 100% over 499
   claims, 0% numbers missing from the paper) on a 20-paper eval.
 - **Plain-English prompt:** reading ease **Flesch 20 → 31**, first-draft sentences 30 → 21 words,
@@ -69,6 +73,16 @@ Measured on the live system, December 2026. Method and raw tables are linked in 
 
 ## Architecture
 
+<p align="center">
+  <a href="docs/diagrams/architecture.png">
+    <img src="docs/diagrams/architecture.svg" alt="Lekt system architecture: Hugging Face, Hacker News and arXiv feed a daily GitHub Actions pipeline (admission gate, Fireworks LLM card, grounding gate, quality gate) that writes to Supabase Postgres + pgvector; a FastAPI API on Render serves the web app (Next.js on Vercel) and the Android app (Expo) with an Upstash Redis cache." width="100%" />
+  </a>
+</p>
+<p align="center"><sub>Animated SVG; click for the static PNG. Brand marks from <a href="https://simpleicons.org">Simple Icons</a>.</sub></p>
+
+<details>
+<summary>Text version (Mermaid)</summary>
+
 ```mermaid
 flowchart LR
   subgraph Ingest["Daily ingest · GitHub Actions 06:00 UTC"]
@@ -91,6 +105,8 @@ flowchart LR
   App[Expo Android\noffline SQLite] --> API
   API -->|OAuth code flow| Google[Google]
 ```
+
+</details>
 
 | Path | Stack | Responsibility |
 | :-- | :-- | :-- |
