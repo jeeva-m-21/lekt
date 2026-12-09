@@ -1,6 +1,7 @@
 # AGENTS.md — Lekt
 
-Orientation for coding agents (and humans) picking up this repo. Read this first, then `README.md`
+Orientation for coding agents (and humans) picking up this repo. Read this first, then
+`HANDOFF.md` (current in-flight work, if present), `README.md`
 for the product pitch, `spec.md` for the original design, `backlog.md` for the sprint plan.
 
 ## What Lekt is
@@ -56,7 +57,7 @@ packages/shared/               Zod schemas + TS types shared by web and mobile (
 
 ```bash
 # API
-cd apps/api && .venv/bin/python -m pytest -q            # whole suite, ~1s, no network
+cd apps/api && .venv/bin/python -m pytest -q            # whole suite, ~1s, no network, never real Redis
 docker compose up -d                                     # local Postgres on :55432 (from repo root)
 cd apps/api && CORS_ORIGINS='["http://localhost:3005"]' .venv/bin/uvicorn app.main:app --port 8001
 docker compose --profile api up --build api               # production image locally (redis/minio: --profile extras, unused)
@@ -89,6 +90,14 @@ cd apps/mobile && npx tsc --noEmit -p .
      viral community trend), **reject**, or **defer** — interesting but OpenAlex hasn't indexed it yet
      (lag 4–8 days > harvest window). Deferred papers wait in `pending_papers` (migration 0004,
      `sources/pending.py`) and are re-scored every run; expire after 14 days.
+   - *semantic interest* (optional, `settings.admission_reranker_enabled`, uses `FIREWORKS_API_KEY`):
+     the Fireworks reranker `fireworks/qwen3-reranker-8b` (`sources/reranker.py`) scores every
+     harvested paper against the focus queries and the titles readers saved/liked
+     (`interest_queries`). interest = max(category, focus terms, semantic ≥ 0.5). It only RAISES
+     interest. Don't add generic scope queries ("research on machine learning"): in the dry run
+     they scored core LLM/vision papers 0.01–0.08 and demoted 300 good papers. A reranker judges
+     whether a document answers a query; it is not a topic classifier. No reader signal → no calls.
+     Fails soft (None → gate behaves as before).
    - The run log prints `[admission]` lines with the reason for each top decision. Set
      `OPENALEX_API_KEY` (free) for budget beyond the keyless ~1000 calls/day per IP.
 3. **Merge-upsert** — `sources/store.py` collapses duplicates by arXiv ID: `sources[]` is a union,
@@ -106,9 +115,44 @@ cd apps/mobile && npx tsc --noEmit -p .
    - up to `MAX_OVERLAY_ATTEMPTS = 3`. Status: `verified` (first try), `repaired` (after a retry),
      `abstract_only_fallback` (= **flagged**, still failing). Never hard-code "verified".
    - `full_document.grounding = {score, checked_claims, ungrounded, attempts, verifier}`.
+   - **The model is a reasoning model** (`minimax-m3p1-flash`). Always send
+     `reasoning_effort=settings.fireworks_reasoning_effort` ("low"): uncapped, it spent ~10.6k of
+     12k output tokens thinking and the JSON was cut off (`finish_reason=length`) or missing
+     (`KeyError: 'content'`) on most papers. Empty/truncated answers raise `OverlayResponseError`
+     and are re-prompted to be shorter.
+   - **Readability** (`app/services/readability.py`): after grounding passes, a deterministic lint
+     (full-sentence hook, ≤32-word sentences, acronyms spelled out, no math in prose) feeds issues back
+     through the same repair loop. Grounding always wins over style (attempts are ranked by
+     `(ungrounded, readability issues)`). Report stored in `full_document.readability`.
+     Prompt versions: `SYSTEM_PROMPT_V1` (terse original) and `SYSTEM_PROMPT_V2` (plain-English
+     style guide + examples, default) — `settings.fireworks_prompt_version`; eval A/B with `--prompt`.
+   - The LLM HTTP timeout is `settings.fireworks_timeout_seconds` (240). A hard 60 s timeout once
+     made most papers silently fall back — generation of a full card regularly exceeds 60 s.
+   - **Fallback card** (`card_generator.py`): when the LLM step fails, `_abstract_card` builds an
+     extractive card from the clean arXiv abstract (`classify_abstract` assigns each sentence to
+     one PMRC layer). Never build it from PDF-extracted text first: that starts with the title,
+     authors and figure labels.
 7. **Eval** — `python -m app.services.grounding_eval` re-verifies every stored card (doesn't trust
    stored status) and writes to the Actions step summary. Pre-gate cards have no citations → 0%; that
    baseline is honest, don't "fix" it by loosening the definition.
+
+## LLM eval (`app/services/llm_eval.py`)
+
+Runs the real pipeline (full-text fetch + LLM + verifier, **no DB writes**) on a fixed dataset and
+compares the **first attempt** with the result **after the grounding gate's repair loop**:
+card pass rate, claim faithfulness, numbers not found anywhere in the paper (independent of the
+model's citations; section headings are excluded so "2 Method" can't vouch for a "2"), schema
+validity, readability (lint-clean rate, Flesch reading ease, words per sentence), attempts, latency.
+
+```bash
+cd apps/api
+.venv/bin/python -m app.services.llm_eval --build-dataset 20   # snapshot papers from the live API → evals/dataset.json
+.venv/bin/python -m app.services.llm_eval --concurrency 4 --prompt v2   # needs FIREWORKS_API_KEY; costs money
+#   → evals/results/latest.json (per paper, per attempt) + evals/RESULTS.md (table for the README)
+```
+
+`generate_grounded_overlay(title, doc, trace=[])` records every attempt (outcome, claims,
+ungrounded, card, seconds) — the eval relies on it. Report only numbers from a real run.
 
 ## Adding a paper source
 
@@ -149,6 +193,27 @@ Google `sub`) → `302 <redirect_uri>#token=…`. `GET /v1/auth/me` returns the 
 - Don't use `pkill -f <pattern>` from a shell whose own command line contains the pattern: it
   kills itself (exit 144). Kill by PID.
 
+## Redis (Upstash) — cache + rate limits
+
+`app/services/upstash.py` talks to Upstash over its **REST API** with httpx (no Redis driver).
+Redis is an optimisation, never a dependency: every call fails open, and a 30 s circuit breaker
+skips Redis after an error. Unset `UPSTASH_REDIS_REST_URL`/`_TOKEN` → cache and limits are off.
+
+- **Cache** (`app/services/cache.py`): `/v1/stats`, `/v1/papers/{id}`, `/v1/feed?q=` (search) —
+  only non-personalised responses; the ranked feed is per-user and keeps its in-process candidate
+  cache. Values carry the cache *generation*; one pipelined round trip reads generation + value.
+  `bump_generation()` (one `INCR`) invalidates everything — the daily ingest calls it at the end.
+  Responses carry `X-Cache: HIT|MISS`.
+- **Rate limits** (`app/middleware.py`): fixed 60 s window per client IP, `INCR`+`EXPIRE` pipelined;
+  `/v1/auth/*` 20/min, other `/v1` 240/min, `/health*` never. 429 + `Retry-After`.
+- **Server-Timing** header on every response (`app;dur=<ms>`) separates server time from network.
+- Tests never touch real Redis: `conftest.py` disables it; `tests/test_redis_layer.py` has a
+  `FakeUpstash` (MockTransport). `apps/api/.env` may hold real credentials — never commit it.
+- **Co-locate** Render, Supabase and Upstash in one region: every DB/Redis call is a network round
+  trip, and a cross-ocean hop (~150–200 ms) costs more than the cache saves. Render = Ohio, Upstash =
+  Global (primary Ohio; DNS routes clients to the nearest replica), Supabase = ap-northeast (the
+  ~1 s latency root cause — move it to East US/Ohio, see HANDOFF.md).
+
 ## Deploying
 
 - **Push**: the owner's fine-grained token is in `GH_TOKEN` (env); push through the gh helper so it
@@ -162,9 +227,10 @@ Google `sub`) → `302 <redirect_uri>#token=…`. `GET /v1/auth/me` returns the 
 - **Migrations**: add an Alembic revision; Render applies it at boot. Prefer storing new per-card data
   inside the `full_document` JSONB when it doesn't need querying (no migration needed).
 - **Secrets** (names only): `DATABASE_URL`, `FIREWORKS_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `JWT_SECRET`,
-  `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (Render env), `OPENALEX_API_KEY` (optional, Actions),
-  `ANDROID_KEYSTORE_*`, `ANDROID_KEY_*`. Never write values into the repo, logs or MCP args. No
-  Fireworks key exists locally — LLM paths are tested with monkeypatched fakes.
+  `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (Render env + Actions), `OPENALEX_API_KEY` (optional, Actions),
+  `ANDROID_KEYSTORE_*`, `ANDROID_KEY_*`. Never write values into the repo, logs or MCP args. Tests
+  use monkeypatched LLM fakes; the owner's shell env may carry `FIREWORKS_API_KEY` for real eval runs
+  (they cost money — ask first).
 
 ## Pitfalls already paid for
 
@@ -178,6 +244,9 @@ Google `sub`) → `302 <redirect_uri>#token=…`. `GET /v1/auth/me` returns the 
 - **`/v1/feed` filter param is `categories`** (comma-separated), not `category`. `limit` max 50.
 - **Local CORS**: API allows `localhost:3000` + prod origins; set `CORS_ORIGINS` for other ports.
 - **ar5iv** is not current; don't reintroduce it as the primary full-text source.
+- **arXiv export API rate-limits** (`429 Rate exceeded`), e.g. after a few local harvests in a row.
+  `sources/arxiv_api.py` retries with backoff; before that a 429 silently left every Hugging Face
+  record uncategorised and the gate rejected the whole trending set as off-scope.
 - Mobile splash is dark (`#121110`) in both themes because the mark is cream — `tests/mobile.test.mjs`
   pins this.
 

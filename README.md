@@ -137,6 +137,32 @@ Android app reads from SQLite first.
 | Dependency updates (pip, pnpm, Actions, Docker), grouped weekly | [`dependabot.yml`](.github/dependabot.yml) | weekly |
 | Grounding eval of every stored card | [`daily-ingest.yml`](.github/workflows/daily-ingest.yml) step summary | daily |
 
+### LLM eval: does the grounding gate earn its keep?
+
+[`llm_eval.py`](apps/api/app/services/llm_eval.py) runs the real pipeline (full-text fetch → LLM →
+verifier, no DB writes) on 20 production papers and compares the model's **first attempt** with the
+card after the **grounding gate's repair loop**. Two prompts, same papers, same model
+(`minimax-m3p1-flash`, reasoning effort `low`), 2026-12-08:
+
+| Metric (19 papers with full text) | v1 terse prompt: first → gate | v2 plain-English prompt: first → gate |
+| :-- | --: | --: |
+| Card pass rate (every quote and number grounded) | 58% → **95%** | 79% → **89%** |
+| Claim faithfulness | 97% → **100%** (499 claims) | 97% → **99%** (377 claims) |
+| Numbers not found anywhere in the paper | 1% → **0%** | 5% → **1%** |
+| Schema-valid JSON on first attempt | 89% | **100%** |
+| Flesch reading ease (higher = easier) | 20 → 18 | 31 → **30** |
+| Words per sentence | 30.4 → 26.6 | 21.4 → **22.5** |
+| Cards passing the readability lint | 0% → 5% | 16% → **21%** |
+| Verified / repaired / flagged | 11 / 7 / 1 | **15** / 2 / 2 |
+| LLM calls per paper · p50 latency | 2.89 · 142 s | **2.58 · 109 s** |
+
+What it shows: the gate takes card-level grounding from 58–79% to 89–95% and nothing unverified is
+ever labelled verified (failures ship **flagged**). The plain-English prompt makes cards measurably
+easier to read (Flesch 20 → 31, first-draft sentences 30 → 21 words) and needs fewer calls, at the cost of one more
+flagged card. The readability lint is deliberately strict (any sentence over 32 words, any
+undefined acronym), so most cards still have at least one issue. Full tables:
+[`apps/api/evals/RESULTS.md`](apps/api/evals/RESULTS.md).
+
 Health probes: `GET /health` (liveness, reports the deployed commit) and `GET /health/ready`
 (readiness, runs `SELECT 1` and reports DB latency; 503 if the database is down).
 
