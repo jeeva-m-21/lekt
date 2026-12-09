@@ -218,7 +218,7 @@ async def harvest_and_generate_cards(
             audio_script=card_content.audio_script,
             audio_url=str(card_content.audio_url) if card_content.audio_url else None,
             verification_status=card_content.verification_status,
-            model_version=model_tag,
+            model_version=model_tag if card_content.verification_status != "summary" else "deterministic-v1",
         ).on_conflict_do_nothing(index_elements=[PaperCard.paper_id])
         await session.execute(stmt)
         cards_created += 1
@@ -247,20 +247,20 @@ async def upgrade_with_fireworks(session: AsyncSession, limit: int = 25) -> dict
         return {"reembedded": 0, "upgraded_cards": 0}
 
     llm_client = FireworksCardLLMClient()
+    # The papers whose CARD still needs the LLM (newest first) — not simply the newest papers:
+    # most papers have no card at all, so "newest 25 papers" skipped every older bad card forever.
     papers = (
         await session.scalars(
-            select(Paper).order_by(Paper.published_at.desc()).limit(limit)
+            select(Paper)
+            .join(PaperCard, PaperCard.paper_id == Paper.id)
+            .where(PaperCard.model_version == "deterministic-v1")
+            .order_by(Paper.published_at.desc())
+            .limit(limit)
         )
     ).all()
 
     sem = asyncio.Semaphore(5)
-
-    # Fetch existing card flags sequentially before concurrent HTTP calls
-    needs_card_ids: set = set()
-    for p in papers:
-        c = await session.scalar(select(PaperCard).where(PaperCard.paper_id == p.id))
-        if c and c.model_version == "deterministic-v1":
-            needs_card_ids.add(p.id)
+    needs_card_ids: set = {p.id for p in papers}
 
     async def _fetch_remote(paper: Paper):
         async with sem:
@@ -298,8 +298,9 @@ async def upgrade_with_fireworks(session: AsyncSession, limit: int = 25) -> dict
                 existing_card.limitations = card_content.limitations.model_dump()
                 existing_card.audio_script = card_content.audio_script
                 existing_card.verification_status = card_content.verification_status
-                existing_card.model_version = settings.fireworks_llm_model
-                upgraded_cards += 1
+                if card_content.verification_status != "summary":  # the LLM card was kept
+                    existing_card.model_version = settings.fireworks_llm_model
+                    upgraded_cards += 1
 
     await session.commit()
     return {"reembedded": reembedded, "upgraded_cards": upgraded_cards}
