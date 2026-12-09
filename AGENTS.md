@@ -140,8 +140,8 @@ cd apps/mobile && npx tsc --noEmit -p .
      LLM step failed silently for two weeks and 28/82 prod cards were raw PDF text labelled
      "verified". `card_repair.py` (dry-run by default, `--apply`) rebuilds unfit cards from the
      abstract; the daily ingest runs it before the LLM step and **fails the run** when fewer than
-     half of the LLM upgrades come back grounded. Web/mobile show the status via
-     `cardStatusLabel()` in `@lekt/shared`.
+     half of the LLM upgrades come back grounded. The status is not shown in the UI (owner
+     removed the badge line under the hook).
 7. **Eval** — `python -m app.services.grounding_eval` re-verifies every stored card (doesn't trust
    stored status) and writes to the Actions step summary. Pre-gate cards have no citations → 0%; that
    baseline is honest, don't "fix" it by loosening the definition.

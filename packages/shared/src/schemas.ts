@@ -176,32 +176,3 @@ export type InteractionType = z.infer<typeof InteractionTypeSchema>;
 export type InteractionEvent = z.infer<typeof InteractionEventSchema>;
 export type FeedQueryCreate = z.infer<typeof FeedQueryCreateSchema>;
 export type FeedQueryUpdate = z.infer<typeof FeedQueryUpdateSchema>;
-
-/** What a card's verification_status means to a reader. One source of truth for web + mobile. */
-export type CardStatusTone = "pass" | "muted" | "warn";
-export function cardStatusLabel(
-  status: PaperCardContent["verification_status"]
-): { label: string; tone: CardStatusTone; detail: string } {
-  switch (status) {
-    case "verified":
-    case "repaired":
-      return {
-        label: "Verified against the paper",
-        tone: "pass",
-        detail: "Every quote and number in this card was found in the paper's text.",
-      };
-    case "abstract_only_fallback":
-      return {
-        label: "Some claims unverified",
-        tone: "warn",
-        detail: "The checker could not find every claim of this card in the paper's text.",
-      };
-    case "summary":
-    default:
-      return {
-        label: "Abstract summary",
-        tone: "muted",
-        detail: "Sentences taken from the abstract. The full verified card is still being written.",
-      };
-  }
-}

@@ -13,7 +13,7 @@ import {
   Play,
   ThumbsUp,
 } from "lucide-react";
-import { cardStatusLabel, type FeedItem } from "@lekt/shared";
+import type { FeedItem } from "@lekt/shared";
 import { getApiBaseUrl } from "@/lib/api";
 import { FigureLightbox } from "./FigureLightbox";
 
@@ -162,7 +162,6 @@ export function PaperCard({
   const venueOrCat = paper.venue ?? paper.categories[0] ?? "arXiv";
   const year = paper.published_at.slice(0, 4);
   const primaryMetric = card.hook.highlight_metric ?? card.impact_badge;
-  const status = cardStatusLabel(card.verification_status);
   const sourceBadges = Array.from(
     new Set(
       (paper.sources ?? []).map((src) => {
@@ -259,19 +258,6 @@ export function PaperCard({
         {/* 3. Clean 1–2 Sentence Hook (Tight triage) */}
         <p className="mt-2.5 max-w-[58ch] text-[15px] leading-[1.58] text-textSecondary">
           {card.hook.text}
-        </p>
-        <p
-          className={`mt-1.5 text-[11.5px] ${
-            status.tone === "pass"
-              ? "text-semanticPass"
-              : status.tone === "warn"
-                ? "text-semanticWarn"
-                : "text-textMuted"
-          }`}
-          title={status.detail}
-        >
-          {status.tone === "pass" ? "✓ " : status.tone === "warn" ? "⚠ " : ""}
-          {status.label}
         </p>
 
         {/* 4. Progressive Disclosure: PMRC Breakdown (Hidden until expanded) */}
