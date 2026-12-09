@@ -178,3 +178,17 @@ async def test_stream_endpoint_custom_stream_and_crud(
 async def test_stream_endpoint_missing_stream_returns_404(client: AsyncClient) -> None:
     assert (await client.get(f"/v1/streams/{uuid4()}/papers")).status_code == 404
     assert (await client.get("/v1/streams/not-a-uuid/papers")).status_code == 404
+
+
+def test_hot_score_puts_fresh_papers_first() -> None:
+    """Owner: "I'm seeing only old ones". Relevance for All Papers was upvotes-first with recency
+    worth 0.01/day, so 5-day-old trending papers buried yesterday's and 2021 fixtures stayed visible."""
+    from app.services.stream_feed import hot_score
+
+    yesterday_40 = hot_score(upvotes=40, citations=0, age_days=1)
+    five_days_190 = hot_score(upvotes=190, citations=0, age_days=5)
+    assert yesterday_40 > five_days_190
+    old_classic = hot_score(upvotes=0, citations=500, age_days=1800)
+    assert hot_score(upvotes=5, citations=0, age_days=3) > old_classic
+    # same day: community signal still decides
+    assert hot_score(upvotes=50, citations=0, age_days=2) > hot_score(upvotes=2, citations=0, age_days=2)

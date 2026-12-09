@@ -37,6 +37,9 @@ from app.services.cache import cached_json
 from app.services.enrichment import compute_fallback_embedding, normalize_vector
 from app.services.mock_feed import load_mock_feed, paginate_mock_feed
 from app.services.stream_feed import (
+    HOT_AGE_PENALTY_PER_DAY,
+    HOT_CITATION_WEIGHT,
+    HOT_UPVOTE_WEIGHT,
     filter_stream_items,
     paginate_stream_items,
     parse_sources_param,
@@ -849,10 +852,11 @@ async def get_stream_papers(
             score_expr = cast(func.ts_rank(Paper.search_tsv, ts_query), Float)
             order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
         else:
+            # hot score (stream_feed.hot_score): fresh papers first, community signal second
             score_expr = cast(
-                func.ln(1.0 + func.greatest(Paper.community_upvotes, 0)) * 0.35
-                + func.ln(1.0 + func.greatest(Paper.citation_count, 0)) * 0.25
-                + (Paper.published_at - date(2020, 1, 1)) * 0.01,
+                func.ln(1.0 + func.greatest(Paper.community_upvotes, 0)) * HOT_UPVOTE_WEIGHT
+                + func.ln(1.0 + func.greatest(Paper.citation_count, 0)) * HOT_CITATION_WEIGHT
+                - func.greatest(func.current_date() - Paper.published_at, 0) * HOT_AGE_PENALTY_PER_DAY,
                 Float,
             )
             order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())

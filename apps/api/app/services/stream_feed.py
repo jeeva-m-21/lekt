@@ -1,6 +1,7 @@
 """Pure helpers for stream feed filtering, relevance scoring, sorting, and pagination."""
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 
@@ -11,6 +12,21 @@ from app.services.ranking import cosine_similarity
 ALLOWED_SOURCES: tuple[str, ...] = ("arxiv", "huggingface", "hackernews")
 _ALLOWED_SOURCE_SET = frozenset(ALLOWED_SOURCES)
 _WORD_RE = re.compile(r"[a-z0-9]+")
+
+# "All Papers" relevance = a hot score: community signal on a log scale, minus a per-day age
+# penalty. One day of age costs about as much as ~1.35x more upvotes, so fresh papers lead and a
+# five-day-old trend no longer buries yesterday's papers. routers/feed.py mirrors it in SQL.
+HOT_UPVOTE_WEIGHT = 0.35
+HOT_CITATION_WEIGHT = 0.25
+HOT_AGE_PENALTY_PER_DAY = 0.3
+
+
+def hot_score(*, upvotes: int, citations: int, age_days: int) -> float:
+    return (
+        math.log1p(max(upvotes, 0)) * HOT_UPVOTE_WEIGHT
+        + math.log1p(max(citations, 0)) * HOT_CITATION_WEIGHT
+        - max(age_days, 0) * HOT_AGE_PENALTY_PER_DAY
+    )
 
 
 def parse_sources_param(raw: str | None) -> list[str]:
