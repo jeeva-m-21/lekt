@@ -1,6 +1,6 @@
 # HANDOFF — state of work
 
-**Last updated:** 2026-12-09. **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
+**Last updated:** 2026-12-09 (observability added, not yet pushed). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
 
 This file is the only place for in-flight state. Keep it short and current, and rewrite it at the end of every session using the template at the bottom:
 - move finished items into "Recently shipped", with evidence;
@@ -63,6 +63,26 @@ This file is the only place for in-flight state. Keep it short and current, and 
    - authenticated `/v1/sync/stream`;
    - Redis pub/sub for `sync_bus`;
    - Android Google sign-in (`lekt://auth`).
+
+---
+
+## Ideas backlog: infra (not decided, discuss with the owner first)
+
+Ordered by value for effort. Each needs the owner's OK (E4: no new services without it).
+
+| # | Idea | Why | Effort / cost |
+| :-- | :-- | :-- | :-- |
+| I1 | **Uptime monitor** on `/health/ready` every 5 min (Sentry Uptime or UptimeRobot) | Alerts when the API or DB is down; the 5-min ping also keeps the Render free tier from sleeping (fixes cold starts) | ~10 min, free |
+| I2 | **Sentry Cron monitor** for `daily-ingest.yml` (check-in at start/end) | Alerts when the daily ingest didn't run, failed or ran too long, instead of finding out from a stale feed | ~30 min, free |
+| I3 | **Sentry alerts → email/Discord** for new issues and error spikes | Errors are recorded but nobody is notified yet | ~10 min, free |
+| I4 | **LLM token + cost logging**: record Fireworks `usage` per call in the ingest step summary (or Sentry AI monitoring) | Today daily token use is only an estimate (~0.7–0.8M/day); real numbers for cost control and the README | ~1 h, free |
+| I5 | **DB backups**: weekly `pg_dump` from a GitHub Action to private storage (e.g. Cloudflare R2) | Supabase free tier has no point-in-time recovery; one bad repair or migration could lose the corpus | ~1 h, free tier |
+| I6 | **Object storage for audio** (`audio_cache/` → R2 or Supabase Storage) | Render's disk is wiped on every deploy, so generated MP3s are lost and re-generated | ~2 h, free tier |
+| I7 | **Staging**: Vercel preview deploys + a Supabase branch (or a second free project) wired to PR builds | Test migrations and pipeline changes without touching prod data (R4) | ~half a day |
+| I8 | **CDN caching for public reads**: `Cache-Control`/`s-maxage` on `/v1/papers/{id}` and `/v1/stats`, ISR for paper pages on Vercel | Faster first loads, fewer hits on the sleeping Render instance | ~2 h, free |
+| I9 | **Load test** (k6) against a staging API: p50/p95 at N concurrent readers | Real scalability numbers for the README / resume | ~2 h, free |
+| I10 | **Secrets hygiene**: rotate DB/Upstash creds (already open above), GitHub `production` environment with required reviewers for `daily-ingest.yml` | Limits blast radius of a leaked token on a public repo | ~1 h |
+| I11 | **Paid Render instance** (~$7/mo) | Removes cold starts entirely; I1 is the free alternative | money |
 
 ---
 
