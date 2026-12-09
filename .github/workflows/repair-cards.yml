@@ -1,0 +1,54 @@
+name: Repair cards (quality gate, no LLM)
+
+# Rebuilds misformatted cards from the abstract and deletes the ones that can't be fixed
+# (app/services/card_repair.py). No harvest, no LLM calls. Deleted cards' papers go back to the
+# uncarded backlog and get a new card through the gate on the next ingest.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Write changes (false = dry run, only print)"
+        required: false
+        default: "true"
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install API dependencies
+        run: pip install --no-cache-dir ./apps/api
+      - name: Apply database migrations
+        working-directory: apps/api
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: alembic upgrade head
+      - name: Repair cards
+        working-directory: apps/api
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          DB_FALLBACK_TO_MOCK: "false"
+          STANDALONE_DEV_MODE: "false"
+          APPLY: ${{ github.event.inputs.apply || 'true' }}
+        run: |
+          python - <<'PY'
+          import asyncio, os
+          from app.database import engine
+          from app.services.card_repair import _main
+          from app.services.cache import bump_generation
+
+          async def main():
+              print("Database host:", engine.url.host)
+              apply = os.environ["APPLY"] == "true"
+              await _main(apply=apply, include_llm=True)
+              if apply:
+                  print("Cache generation:", await bump_generation())
+
+          asyncio.run(main())
+          PY

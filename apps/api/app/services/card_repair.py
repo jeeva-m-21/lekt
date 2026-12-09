@@ -1,11 +1,14 @@
-"""Rebuild stored cards that fail the quality gate (card_quality.py).
+"""Rebuild or remove stored cards that fail the quality gate (card_quality.py).
 
-Only cards WITHOUT a full_document are candidates: those never passed the grounded LLM pipeline.
-A failing card is rebuilt as an extractive summary from the paper's abstract (no LLM, free) and
-stays queued for the grounded LLM card (full_document stays NULL, model_version deterministic-v1).
+Cards WITHOUT a full_document (never passed the grounded LLM pipeline) that fail are rebuilt as an
+extractive summary from the abstract (no LLM, free) and stay queued for the grounded LLM card. If the
+rebuilt card still fails, the card is DELETED. With include_llm, LLM cards (full_document set) that
+fail are deleted too. Deleting keeps the paper: it returns to the uncarded backlog and the next
+ingest makes a new card through the gate.
 
-    python -m app.services.card_repair            # dry run: prints before → after, writes nothing
-    python -m app.services.card_repair --apply    # rebuild in the DB pointed to by DATABASE_URL
+    python -m app.services.card_repair                  # dry run: prints what would change
+    python -m app.services.card_repair --apply          # rebuild / delete
+    python -m app.services.card_repair --apply --all    # also delete LLM cards that fail the gate
 """
 from __future__ import annotations
 
@@ -33,23 +36,31 @@ async def repair_unfit_cards(
     *,
     paper_ids: list[uuid.UUID] | None = None,
     dry_run: bool = False,
+    include_llm: bool = False,
     report: list[dict[str, Any]] | None = None,
 ) -> dict[str, int]:
-    stmt = (
-        select(Paper, PaperCard)
-        .join(PaperCard, PaperCard.paper_id == Paper.id)
-        .where(PaperCard.full_document.is_(None))
-    )
+    stmt = select(Paper, PaperCard).join(PaperCard, PaperCard.paper_id == Paper.id)
+    if not include_llm:
+        stmt = stmt.where(PaperCard.full_document.is_(None))
     if paper_ids is not None:
         stmt = stmt.where(Paper.id.in_(paper_ids))
     rows = (await session.execute(stmt)).all()
 
-    stats = {"checked": len(rows), "unfit": 0, "rebuilt": 0, "still_unfit": 0}
+    stats = {"checked": len(rows), "unfit": 0, "rebuilt": 0, "still_unfit": 0, "deleted": 0}
     for paper, card in rows:
         issues = card_quality_issues(stored_card(card))
         if not issues:
             continue
         stats["unfit"] += 1
+        if card.full_document is not None:  # an LLM card that isn't fit: remove, re-queue the paper
+            if report is not None:
+                report.append({"arxiv_id": paper.arxiv_id, "title": paper.title, "issues": issues,
+                               "before": (card.hook or {}).get("text", ""), "after": "(deleted: LLM card)",
+                               "remaining": []})
+            if not dry_run:
+                await session.delete(card)
+            stats["deleted"] += 1
+            continue
         new = await generate_paper_card(
             {"id": str(paper.id), "title": paper.title, "abstract": paper.abstract}, [], [], None
         )
@@ -61,6 +72,10 @@ async def repair_unfit_cards(
             })
         if remaining:
             stats["still_unfit"] += 1
+            if not dry_run:
+                await session.delete(card)
+            stats["deleted"] += 1
+            continue
         if dry_run:
             continue
         dumped = new.model_dump(mode="json")
@@ -70,17 +85,17 @@ async def repair_unfit_cards(
         card.verification_status = new.verification_status  # "summary"
         card.model_version = "deterministic-v1"
         stats["rebuilt"] += 1
-    if not dry_run and stats["rebuilt"]:
+    if not dry_run and (stats["rebuilt"] or stats["deleted"]):
         await session.commit()
     return stats
 
 
-async def _main(apply: bool) -> None:
+async def _main(apply: bool, include_llm: bool) -> None:
     from app.database import async_session_factory
 
     report: list[dict[str, Any]] = []
     async with async_session_factory() as session:
-        stats = await repair_unfit_cards(session, dry_run=not apply, report=report)
+        stats = await repair_unfit_cards(session, dry_run=not apply, include_llm=include_llm, report=report)
     for r in report:
         print(f"\n[{r['arxiv_id']}] {r['title'][:80]}")
         print(f"  issues: {'; '.join(r['issues'][:3])}")
@@ -90,4 +105,4 @@ async def _main(apply: bool) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(_main(apply="--apply" in sys.argv))
+    asyncio.run(_main(apply="--apply" in sys.argv, include_llm="--all" in sys.argv))

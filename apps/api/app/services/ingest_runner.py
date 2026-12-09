@@ -18,6 +18,7 @@ from app.services.sources.citations import enrich_citations
 from app.services.sources.pending import load_pending, sync_pending
 from app.services.sources.selection import select_for_cards
 from app.services.sources.store import upsert_records
+from app.services.card_quality import card_quality_issues
 from app.services.card_generator import FireworksCardLLMClient, generate_paper_card
 from app.services.enrichment import embed_text
 from app.services.section_extractor import extract_from_arxiv_id
@@ -177,6 +178,7 @@ async def harvest_and_generate_cards(
     model_tag = settings.fireworks_llm_model if llm_client else "deterministic-v1"
 
     cards_created = 0
+    skipped_unfit = 0
     for paper in uncarded:
         if paper.embedding is None:
             paper.embedding = await embed_text(f"{paper.title}\n{paper.abstract}")
@@ -205,6 +207,11 @@ async def harvest_and_generate_cards(
             figures=figures,
             llm_client=llm_client,
         )
+        if card_quality_issues(card_content.model_dump(mode="json")):
+            # Nothing clean could be built (no usable abstract): keep the paper uncarded rather
+            # than put a misformatted card in the feed.
+            skipped_unfit += 1
+            continue
 
         stmt = pg_insert(PaperCard).values(
             paper_id=paper.id,
@@ -237,6 +244,7 @@ async def harvest_and_generate_cards(
         "rejected": sum(d.outcome == "reject" for d in decisions),
         "pending_expired": expired,
         "cards_created": cards_created,
+        "cards_skipped_unfit": skipped_unfit,
         "citations_updated": citations_updated,
     }
 

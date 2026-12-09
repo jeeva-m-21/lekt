@@ -64,7 +64,7 @@ jobs:
                   # Cards that aren't fit to show (raw PDF text from the old fallback) → clean
                   # abstract summary now; they stay queued for the grounded LLM card below.
                   from app.services.card_repair import repair_unfit_cards
-                  repair_stats = await repair_unfit_cards(db)
+                  repair_stats = await repair_unfit_cards(db, include_llm=True)
                   print("Card repair:", repair_stats)
 
                   rows = (await db.execute(
