@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     admission_reranker_enabled: bool = True
     openalex_api_key: str | None = None
 
+    # Sentry error/performance monitoring (app/observability.py). Unset → off (tests, CI).
+    sentry_dsn: str | None = None
+
     # Upstash Redis (REST): shared cache + rate limits. Unset → both are skipped (local dev, tests, CI).
     upstash_redis_rest_url: str | None = None
     upstash_redis_rest_token: str | None = None

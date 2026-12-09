@@ -3,10 +3,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.middleware import ServerTimingMiddleware, rate_limit
+from app.observability import init_sentry
 from app.routers import auth, collections, feed, health, interactions, queries, sync
 
 
 def create_app() -> FastAPI:
+    init_sentry(dsn=settings.sentry_dsn)  # before the app is built, so its integration hooks in
     app = FastAPI(
         title="Lekt API",
         version="0.1.0",
