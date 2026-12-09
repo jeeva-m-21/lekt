@@ -18,7 +18,7 @@ Android app.
 | Android (Expo SDK 52) | GitHub Releases `lekt-vX.Y.Z.apk` | `android-apk.yml`, **manual** (see Deploy) |
 | CI | `.github/workflows/ci.yml` | every push/PR: API tests + migrations up/down/up on pgvector, web typecheck + build, mobile typecheck + tests |
 | Post-deploy smoke | `.github/workflows/deploy-smoke.yml` | push to master: waits for `/health` version == pushed SHA (Render `RENDER_GIT_COMMIT`), checks `/health/ready`, feed, web |
-| Security | `codeql.yml`, `.github/dependabot.yml` | CodeQL on push/PR + weekly; grouped Dependabot PRs (Expo/RN ignored — upgrade with `npx expo install --fix`) |
+| Security | `codeql.yml` | CodeQL on push/PR + weekly. No Dependabot (owner removed it): upgrade deps deliberately; Expo/RN via `npx expo install --fix` |
 | Daily ingest | `.github/workflows/daily-ingest.yml` | GitHub Actions cron 06:00 UTC + manual dispatch |
 | DB | Supabase Postgres + pgvector (prod), Docker `pgvector:pg16` on `:55432` (local) | Alembic migrations |
 

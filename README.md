@@ -134,7 +134,6 @@ Android app reads from SQLite first.
 | API container builds and serves `/health` (the image Render runs) | [`ci.yml`](.github/workflows/ci.yml) | every push / PR |
 | CodeQL static analysis (Python, TypeScript, workflows) | [`codeql.yml`](.github/workflows/codeql.yml) | every push / PR + weekly |
 | **Post-deploy smoke test**: waits until the live API reports the pushed commit, then checks DB readiness, the feed and the web pages, and records latency | [`deploy-smoke.yml`](.github/workflows/deploy-smoke.yml) | every push to `master` |
-| Dependency updates (pip, pnpm, Actions, Docker), grouped weekly | [`dependabot.yml`](.github/dependabot.yml) | weekly |
 | Grounding eval of every stored card | [`daily-ingest.yml`](.github/workflows/daily-ingest.yml) step summary | daily |
 
 ### LLM eval: does the grounding gate earn its keep?
