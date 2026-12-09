@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,7 +12,7 @@ from app.auth import DEFAULT_DEV_USER_ID, get_current_user_id
 from app.config import settings
 from app.database import get_db
 from app.models import FeedQuery, User
-from app.schemas import FeedQueryCreate, FeedQueryFilters, FeedQueryOut
+from app.schemas import FeedQueryCreate, FeedQueryFilters, FeedQueryOut, FeedQueryUpdate
 from app.services.enrichment import compute_fallback_embedding, embed_text
 from app.services.sync_bus import sync_bus
 
@@ -34,10 +34,15 @@ def reset_memory_queries_store() -> None:
     _memory_queries.clear()
 
 
-def get_memory_query(query_id: UUID) -> tuple[FeedQueryOut, list[float]] | None:
-    """Return (FeedQueryOut, query_embedding) from the in-memory store if present."""
+def get_memory_query(
+    query_id: UUID,
+    user_id: UUID | None = None,
+) -> tuple[FeedQueryOut, list[float]] | None:
+    """Return (FeedQueryOut, query_embedding) from the in-memory store if active/owned."""
     rec = _memory_queries.get(query_id)
-    if rec is None:
+    if rec is None or not rec.query.is_active:
+        return None
+    if user_id is not None and rec.user_id != user_id:
         return None
     return rec.query, rec.embedding
 
@@ -69,9 +74,53 @@ def get_memory_queries_delta(
 
 def _list_in_memory(user_id: UUID = DEFAULT_DEV_USER_ID) -> list[FeedQueryOut]:
     return sorted(
-        [rec.query for rec in _memory_queries.values() if rec.user_id == user_id],
+        [
+            rec.query
+            for rec in _memory_queries.values()
+            if rec.user_id == user_id and rec.query.is_active
+        ],
         key=lambda q: q.updated_at,
         reverse=True,
+    )
+
+
+def _update_in_memory(
+    query_id: UUID,
+    payload: FeedQueryUpdate,
+    user_id: UUID,
+) -> FeedQueryOut:
+    rec = _memory_queries.get(query_id)
+    if rec is None or rec.user_id != user_id or not rec.query.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found")
+    title = payload.title if payload.title is not None else rec.query.title
+    query_text = payload.query_text if payload.query_text is not None else rec.query.query_text
+    filters = payload.filters if payload.filters is not None else rec.query.filters
+    updated = rec.query.model_copy(
+        update={
+            "title": title,
+            "query_text": query_text,
+            "filters": filters,
+            "updated_at": _utcnow(),
+        }
+    )
+    emb = (
+        compute_fallback_embedding(f"{title} {query_text}")
+        if (payload.title is not None or payload.query_text is not None)
+        else rec.embedding
+    )
+    _memory_queries[query_id] = _MemoryQueryRecord(
+        user_id=user_id, query=updated, embedding=emb
+    )
+    return updated
+
+
+def _delete_in_memory(query_id: UUID, user_id: UUID) -> None:
+    rec = _memory_queries.get(query_id)
+    if rec is None or rec.user_id != user_id or not rec.query.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found")
+    updated = rec.query.model_copy(update={"is_active": False, "updated_at": _utcnow()})
+    _memory_queries[query_id] = _MemoryQueryRecord(
+        user_id=user_id, query=updated, embedding=rec.embedding
     )
 
 
@@ -170,10 +219,7 @@ async def create_query(
 
     query_id = uuid4()
     now = _utcnow()
-    emb = await embed_text(
-        f"{payload.title} {payload.query_text}",
-        prompt_template="search_query: {text}",
-    )
+    emb = await embed_text(f"{payload.title} {payload.query_text}")
     try:
         await _ensure_user(db, user_id)
         row = FeedQuery(
@@ -208,3 +254,108 @@ async def create_query(
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+def _row_to_query_out(row: FeedQuery) -> FeedQueryOut:
+    return FeedQueryOut(
+        id=row.id,
+        title=row.title,
+        query_text=row.query_text,
+        filters=FeedQueryFilters.model_validate(row.filters or {}),
+        is_active=row.is_active,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+@router.patch("/queries/{query_id}", response_model=FeedQueryOut)
+async def update_query(
+    query_id: UUID,
+    payload: FeedQueryUpdate,
+    user_id: UUID = Depends(get_current_user_id),
+    x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
+    db: AsyncSession | None = Depends(get_db),
+) -> FeedQueryOut:
+    """Update a stream's title, description, or filters (re-embedding when text changes)."""
+    if db is None:
+        out = _update_in_memory(query_id, payload, user_id=user_id)
+        await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
+        return out
+
+    try:
+        row = await db.scalar(
+            select(FeedQuery).where(
+                FeedQuery.id == query_id,
+                FeedQuery.user_id == user_id,
+                FeedQuery.is_active.is_(True),
+            )
+        )
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found")
+
+        text_changed = False
+        if payload.title is not None and payload.title != row.title:
+            row.title = payload.title
+            text_changed = True
+        if payload.query_text is not None and payload.query_text != row.query_text:
+            row.query_text = payload.query_text
+            text_changed = True
+        if payload.filters is not None:
+            row.filters = payload.filters.model_dump()
+        if text_changed:
+            row.query_embedding = await embed_text(f"{row.title} {row.query_text}")
+        row.updated_at = _utcnow()
+        await db.commit()
+        await db.refresh(row)
+    except HTTPException:
+        raise
+    except (SQLAlchemyError, OSError):
+        await db.rollback()
+        if settings.db_fallback_to_mock:
+            out = _update_in_memory(query_id, payload, user_id=user_id)
+            await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
+            return out
+        raise
+
+    await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
+    return _row_to_query_out(row)
+
+
+@router.delete("/queries/{query_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_query(
+    query_id: UUID,
+    user_id: UUID = Depends(get_current_user_id),
+    x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
+    db: AsyncSession | None = Depends(get_db),
+) -> Response:
+    """Soft-delete a user stream."""
+    if db is None:
+        _delete_in_memory(query_id, user_id=user_id)
+        await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    try:
+        row = await db.scalar(
+            select(FeedQuery).where(
+                FeedQuery.id == query_id,
+                FeedQuery.user_id == user_id,
+                FeedQuery.is_active.is_(True),
+            )
+        )
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found")
+        row.is_active = False
+        row.updated_at = _utcnow()
+        await db.commit()
+    except HTTPException:
+        raise
+    except (SQLAlchemyError, OSError):
+        await db.rollback()
+        if settings.db_fallback_to_mock:
+            _delete_in_memory(query_id, user_id=user_id)
+            await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
+        raise
+
+    await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

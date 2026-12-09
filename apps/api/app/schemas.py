@@ -99,9 +99,17 @@ class FeedItem(BaseModel):
     ranking_meta: RankingMeta
 
 
+PaperSource = Literal["arxiv", "huggingface", "hackernews"]
+StreamSort = Literal["relevance", "newest", "trending", "cited"]
+
+
 class FeedResponse(BaseModel):
     items: list[FeedItem]
     next_cursor: str | None = None
+
+
+class StreamFeedResponse(FeedResponse):
+    total: int = Field(ge=0)
 
 
 InteractionType = Literal[
@@ -147,6 +155,12 @@ class FeedQueryCreate(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     query_text: str = Field(min_length=2, max_length=500)
     filters: FeedQueryFilters = Field(default_factory=FeedQueryFilters)
+
+
+class FeedQueryUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    query_text: str | None = Field(default=None, min_length=2, max_length=500)
+    filters: FeedQueryFilters | None = None
 
 
 class FeedQueryOut(BaseModel):

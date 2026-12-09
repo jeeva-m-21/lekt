@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import math
 import re
 from collections.abc import Sequence
@@ -7,6 +8,8 @@ from typing import Any
 import httpx
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 OPENALEX_WORKS_URL = "https://api.openalex.org/works"
 S2_BATCH_URL = "https://api.semanticscholar.org/graph/v1/paper/batch"
@@ -67,19 +70,25 @@ def compute_fallback_embedding(text: str, dim: int = 768) -> list[float]:
 async def embed_text(
     text: str,
     *,
-    prompt_template: str = "search_document: {text}",
+    prompt_template: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> list[float]:
-    """Embed text via Fireworks AI (nomic-embed-text-v1.5, 768-d) with fallback."""
+    """Embed text via Fireworks AI (qwen3-embedding-8b, 768-d) with deterministic hash fallback."""
     api_key = settings.fireworks_api_key
     cleaned = (text or "").strip()
     if not api_key or not cleaned:
         return compute_fallback_embedding(cleaned)
 
+    formatted = (
+        prompt_template.format(text=cleaned)
+        if prompt_template and "{text}" in prompt_template
+        else cleaned
+    )
+
     url = f"{settings.fireworks_base_url.rstrip('/')}/embeddings"
     payload = {
         "model": settings.fireworks_embed_model,
-        "input": cleaned[:16000],
+        "input": formatted[:16000],
         "dimensions": 768,
     }
     headers = {
@@ -95,8 +104,9 @@ async def embed_text(
         data = resp.json().get("data") or []
         if data and isinstance(data[0], dict) and data[0].get("embedding"):
             return normalize_vector(data[0]["embedding"])
-    except Exception:
-        pass
+        logger.warning("embed_text returned empty embedding payload; using fallback")
+    except Exception as exc:
+        logger.warning("embed_text failed (%s); falling back to hash embedding", type(exc).__name__)
     finally:
         if owns_client:
             await http_client.aclose()

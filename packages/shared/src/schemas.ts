@@ -96,9 +96,22 @@ export const FeedItemSchema = z.object({
   }),
 });
 
+export const PaperSourceSchema = z.enum(["arxiv", "huggingface", "hackernews"]);
+
+export const StreamSortSchema = z.enum([
+  "relevance",
+  "newest",
+  "trending",
+  "cited",
+]);
+
 export const FeedResponseSchema = z.object({
   items: z.array(FeedItemSchema),
   next_cursor: z.string().nullable(),
+});
+
+export const StreamFeedResponseSchema = FeedResponseSchema.extend({
+  total: z.number().int().nonnegative(),
 });
 
 export const InteractionTypeSchema = z.enum([
@@ -139,10 +152,26 @@ export const FeedQueryCreateSchema = z.object({
     .default({}),
 });
 
+export const FeedQueryUpdateSchema = z.object({
+  title: z.string().min(1).max(80).optional(),
+  query_text: z.string().min(2).max(500).optional(),
+  filters: z
+    .object({
+      categories: z.array(z.string()).default([]),
+      min_year: z.number().int().optional(),
+      oa_only: z.boolean().default(true),
+    })
+    .optional(),
+});
+
 export type PaperMeta = z.infer<typeof PaperMetaSchema>;
 export type PaperCardContent = z.infer<typeof PaperCardContentSchema>;
 export type FeedItem = z.infer<typeof FeedItemSchema>;
 export type FeedResponse = z.infer<typeof FeedResponseSchema>;
+export type PaperSource = z.infer<typeof PaperSourceSchema>;
+export type StreamSort = z.infer<typeof StreamSortSchema>;
+export type StreamFeedResponse = z.infer<typeof StreamFeedResponseSchema>;
 export type InteractionType = z.infer<typeof InteractionTypeSchema>;
 export type InteractionEvent = z.infer<typeof InteractionEventSchema>;
 export type FeedQueryCreate = z.infer<typeof FeedQueryCreateSchema>;
+export type FeedQueryUpdate = z.infer<typeof FeedQueryUpdateSchema>;

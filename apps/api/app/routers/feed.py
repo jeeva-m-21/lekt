@@ -7,11 +7,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import Float, case, cast, func, literal, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from app.auth import get_current_user_id
 from app.config import settings
 from app.database import get_db
 from app.models import FeedQuery, Paper, PaperCard, User
@@ -28,11 +29,20 @@ from app.schemas import (
     PaperMeta,
     RankingMeta,
     ResultsLayer,
+    StreamFeedResponse,
+    StreamSort,
     UserPaperState,
 )
 from app.services.cache import cached_json
 from app.services.enrichment import compute_fallback_embedding, normalize_vector
 from app.services.mock_feed import load_mock_feed, paginate_mock_feed
+from app.services.stream_feed import (
+    filter_stream_items,
+    paginate_stream_items,
+    parse_sources_param,
+    score_stream_items,
+    sort_stream_items,
+)
 from app.services.tts_generator import (
     AUDIO_CACHE_DIR,
     format_dialogue_script,
@@ -678,4 +688,214 @@ async def get_feed(
     next_offset = offset + len(sliced)
     next_cursor = str(next_offset) if next_offset < len(ranked) else None
     return FeedResponse(items=sliced, next_cursor=next_cursor)
+
+
+def _serve_mock_stream(
+    stream_id: str,
+    *,
+    user_id: UUID,
+    wanted_sources: list[str],
+    sort: StreamSort,
+    search: str,
+    cursor: str | None,
+    limit: int,
+) -> StreamFeedResponse:
+    query_out = None
+    query_vec: list[float] | None = None
+    if stream_id != "all":
+        try:
+            stream_uuid = UUID(stream_id)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Stream not found")
+        query_ctx = get_memory_query(stream_uuid, user_id=user_id)
+        if query_ctx is None:
+            raise HTTPException(status_code=404, detail="Stream not found")
+        query_out, query_vec = query_ctx
+
+    filtered = filter_stream_items(
+        load_mock_feed().items,
+        sources=wanted_sources,
+        q=search,
+        filters=query_out.filters if query_out is not None else None,
+    )
+    scored = score_stream_items(
+        filtered,
+        query_title=query_out.title if query_out is not None else None,
+        query_text=query_out.query_text if query_out is not None else None,
+        query_vec=query_vec,
+        q=search,
+    )
+    ordered = sort_stream_items(scored, sort=sort)
+    sliced, next_cursor, total = paginate_stream_items(ordered, cursor=cursor, limit=limit)
+    return StreamFeedResponse(items=sliced, next_cursor=next_cursor, total=total)
+
+
+def _stream_reason(sort: StreamSort, query_title: str | None, has_search: bool) -> str:
+    if query_title:
+        return f"Curated for '{query_title}'"
+    if has_search:
+        return "Matches search"
+    if sort == "newest":
+        return "Newest in your feed"
+    if sort == "trending":
+        return "Trending in community"
+    if sort == "cited":
+        return "Most cited"
+    return "Relevant in your feed"
+
+
+@router.get("/streams/{stream_id}/papers", response_model=StreamFeedResponse)
+async def get_stream_papers(
+    stream_id: str,
+    sources: str | None = Query(default=None, description="Comma-separated sources: arxiv,huggingface,hackernews"),
+    sort: StreamSort = "relevance",
+    q: str | None = Query(default=None, max_length=200, description="Full-text search"),
+    cursor: str | None = None,
+    limit: int = Query(default=15, ge=1, le=50),
+    user_id: UUID = Depends(get_current_user_id),
+    db: AsyncSession | None = Depends(get_db),
+) -> StreamFeedResponse:
+    """Return filtered, sorted, paginated papers and exact total count for a stream or 'all'."""
+    wanted_sources = parse_sources_param(sources)
+    search = (q or "").strip()
+
+    if db is None:
+        return _serve_mock_stream(
+            stream_id,
+            user_id=user_id,
+            wanted_sources=wanted_sources,
+            sort=sort,
+            search=search,
+            cursor=cursor,
+            limit=limit,
+        )
+
+    stream_uuid: UUID | None = None
+    if stream_id != "all":
+        try:
+            stream_uuid = UUID(stream_id)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+    offset = _parse_offset(cursor)
+    try:
+        fq_row: FeedQuery | None = None
+        if stream_uuid is not None:
+            fq_row = await db.scalar(
+                select(FeedQuery).where(
+                    FeedQuery.id == stream_uuid,
+                    FeedQuery.user_id == user_id,
+                    FeedQuery.is_active.is_(True),
+                )
+            )
+            if fq_row is None:
+                raise HTTPException(status_code=404, detail="Stream not found")
+
+        conditions: list[Any] = []
+        if wanted_sources:
+            conditions.append(Paper.sources.overlap(wanted_sources))
+
+        ts_query = None
+        if search:
+            ts_query = func.websearch_to_tsquery("english", search)
+            conditions.append(Paper.search_tsv.op("@@")(ts_query))
+
+        if fq_row is not None:
+            fq_filters = FeedQueryFilters.model_validate(fq_row.filters or {})
+            if fq_filters.categories:
+                conditions.append(Paper.categories.overlap(fq_filters.categories))
+            if fq_filters.min_year is not None:
+                conditions.append(Paper.published_at >= date(fq_filters.min_year, 1, 1))
+
+        total_stmt = (
+            select(func.count(Paper.id))
+            .select_from(Paper)
+            .join(PaperCard, PaperCard.paper_id == Paper.id)
+            .where(*conditions)
+        )
+        total = int((await db.scalar(total_stmt)) or 0)
+        if total == 0:
+            return StreamFeedResponse(items=[], next_cursor=None, total=0)
+
+        if sort == "newest":
+            score_expr = cast(literal(1.0), Float)
+            order_by = (Paper.published_at.desc(), Paper.id.desc())
+        elif sort == "trending":
+            score_expr = cast(func.coalesce(Paper.community_upvotes, 0), Float)
+            order_by = (Paper.community_upvotes.desc(), Paper.published_at.desc(), Paper.id.desc())
+        elif sort == "cited":
+            score_expr = cast(func.coalesce(Paper.citation_count, 0), Float)
+            order_by = (
+                Paper.citation_count.desc(),
+                Paper.influential_citation_count.desc(),
+                Paper.published_at.desc(),
+                Paper.id.desc(),
+            )
+        elif fq_row is not None:
+            target_vec = _blend_target_vector(
+                list(fq_row.query_embedding),
+                list(fq_row.taste_vector) if fq_row.taste_vector is not None else None,
+            )
+            sim_expr = case(
+                (Paper.embedding.is_not(None), 1.0 - Paper.embedding.cosine_distance(target_vec)),
+                else_=0.0,
+            )
+            if ts_query is not None:
+                score_expr = cast(sim_expr + func.ts_rank(Paper.search_tsv, ts_query) * 0.25, Float)
+            else:
+                score_expr = cast(sim_expr, Float)
+            order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
+        elif ts_query is not None:
+            score_expr = cast(func.ts_rank(Paper.search_tsv, ts_query), Float)
+            order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
+        else:
+            score_expr = cast(
+                func.ln(1.0 + func.greatest(Paper.community_upvotes, 0)) * 0.35
+                + func.ln(1.0 + func.greatest(Paper.citation_count, 0)) * 0.25
+                + (Paper.published_at - date(2020, 1, 1)) * 0.01,
+                Float,
+            )
+            order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
+
+        rows_stmt = (
+            select(Paper, PaperCard, score_expr.label("stream_score"))
+            .join(PaperCard, PaperCard.paper_id == Paper.id)
+            .options(defer(PaperCard.full_document))
+            .where(*conditions)
+            .order_by(*order_by)
+            .offset(offset)
+            .limit(limit)
+        )
+        rows = (await db.execute(rows_stmt)).all()
+    except HTTPException:
+        raise
+    except (SQLAlchemyError, OSError):
+        if settings.db_fallback_to_mock:
+            return _serve_mock_stream(
+                stream_id,
+                user_id=user_id,
+                wanted_sources=wanted_sources,
+                sort=sort,
+                search=search,
+                cursor=cursor,
+                limit=limit,
+            )
+        raise
+
+    reason = _stream_reason(sort, fq_row.title if fq_row else None, bool(search))
+    items = [
+        _row_to_feed_item(paper, card).model_copy(
+            update={
+                "ranking_meta": RankingMeta(
+                    score=round(float(stream_score or 0.0), 4),
+                    reason=reason,
+                    is_exploration=False,
+                )
+            }
+        )
+        for paper, card, stream_score in rows
+    ]
+    next_offset = offset + len(items)
+    next_cursor = str(next_offset) if next_offset < total else None
+    return StreamFeedResponse(items=items, next_cursor=next_cursor, total=total)
 
