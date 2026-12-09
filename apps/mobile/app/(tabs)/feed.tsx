@@ -20,21 +20,17 @@ import { SaveSheet } from "../../src/components/SaveSheet";
 import { FeedSkeleton } from "../../src/components/Skeleton";
 import {
   fetchFeedPage,
+  fetchMobileStreams,
   feedKey,
   loadCachedFeed,
   saveCachedFeed,
-  type RankingMode,
+  type PaperSource,
+  type StreamSort,
 } from "../../src/lib/feedData";
 import { kvGet, kvSet } from "../../src/lib/kv";
 import { useLibrary } from "../../src/lib/libraryStore";
 import { FONTS, useLektTheme } from "../../src/lib/theme";
-import { TOPICS } from "../../src/lib/topics";
-
-const MODES: ReadonlyArray<{ id: RankingMode; label: string }> = [
-  { id: "balanced", label: "Top" },
-  { id: "trending", label: "Latest" },
-  { id: "deep", label: "Influential" },
-];
+import { SORT_MODES, SOURCE_FILTERS, type StreamSummary } from "../../src/lib/topics";
 
 type Status = "loading" | "live" | "offline";
 
@@ -50,15 +46,16 @@ export default function FeedScreen() {
   const { mode: themeMode, colors, toggleTheme } = useLektTheme();
   const library = useLibrary();
 
-  const [rankMode, setRankMode] = useState<RankingMode>("balanced");
-  const [topicId, setTopicId] = useState("all");
+  const [sort, setSort] = useState<StreamSort>("relevance");
+  const [streamId, setStreamId] = useState("all");
+  const [streams, setStreams] = useState<StreamSummary[]>([]);
+  const [selectedSources, setSelectedSources] = useState<PaperSource[]>([]);
   const chipsRef = useRef<ScrollView>(null);
   const chipX = useRef<Record<string, number>>({});
-  // a restored topic can sit off-screen: keep the selected chip in view
   useEffect(() => {
-    const x = chipX.current[topicId];
+    const x = chipX.current[streamId];
     if (x !== undefined) chipsRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: true });
-  }, [topicId]);
+  }, [streamId]);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -66,6 +63,7 @@ export default function FeedScreen() {
 
   const [items, setItems] = useState<FeedItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
   const [status, setStatus] = useState<Status>("loading");
   const [showingCache, setShowingCache] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -74,32 +72,47 @@ export default function FeedScreen() {
   const [saveTarget, setSaveTarget] = useState<FeedItem | null>(null);
   const requestId = useRef(0);
 
-  // Restore last topic / ranking so the cached first screen matches what the user left
+  // Restore last stream / sort / sources + fetch user's streams
   useEffect(() => {
-    void kvGet<{ mode?: RankingMode; topic?: string }>("feed.prefs", {}).then((p) => {
-      if (p.mode) setRankMode(p.mode);
-      if (p.topic && TOPICS.some((t) => t.id === p.topic)) setTopicId(p.topic);
+    void kvGet<{ sort?: StreamSort; streamId?: string; sources?: PaperSource[] }>(
+      "feed.prefs",
+      {}
+    ).then((p) => {
+      if (p.sort && SORT_MODES.some((m) => m.id === p.sort)) setSort(p.sort);
+      if (p.streamId) setStreamId(p.streamId);
+      if (Array.isArray(p.sources)) setSelectedSources(p.sources);
       setPrefsLoaded(true);
+    });
+    void fetchMobileStreams().then((remote) => {
+      if (remote) setStreams(remote);
     });
   }, []);
   useEffect(() => {
-    if (prefsLoaded) void kvSet("feed.prefs", { mode: rankMode, topic: topicId });
-  }, [rankMode, topicId, prefsLoaded]);
+    if (prefsLoaded) {
+      void kvSet("feed.prefs", { sort, streamId, sources: selectedSources });
+    }
+  }, [sort, streamId, selectedSources, prefsLoaded]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query.trim()), 350);
     return () => clearTimeout(t);
   }, [query]);
 
-  const topic = TOPICS.find((t) => t.id === topicId) ?? TOPICS[0];
+  const activeStream = streams.find((s) => s.id === streamId) ?? null;
   const params = useMemo(
-    () => ({ mode: rankMode, categories: topic.categories, q: debouncedQuery }),
-    [rankMode, topic, debouncedQuery]
+    () => ({ streamId, sources: selectedSources, sort, q: debouncedQuery }),
+    [streamId, selectedSources, sort, debouncedQuery]
   );
   const key = feedKey(params);
 
+  const toggleSource = useCallback((src: PaperSource) => {
+    setSelectedSources((prev) =>
+      prev.includes(src) ? prev.filter((s) => s !== src) : [...prev, src]
+    );
+  }, []);
+
   const load = useCallback(
-    async (opts: { reshuffle?: boolean } = {}) => {
+    async (opts: { force?: boolean } = {}) => {
       const id = ++requestId.current;
       setStatus("loading");
       setSlow(false);
@@ -107,20 +120,22 @@ export default function FeedScreen() {
         if (id === requestId.current) setSlow(true);
       }, 4000);
 
-      if (!opts.reshuffle) {
+      if (!opts.force) {
         const cached = params.q ? null : await loadCachedFeed(key);
         if (id !== requestId.current) return clearTimeout(slowTimer);
         setItems(cached?.items ?? []);
         setNextCursor(cached?.nextCursor ?? null);
+        setTotal(cached?.total ?? null);
         setShowingCache(Boolean(cached?.items.length));
       }
 
-      const page = await fetchFeedPage({ ...params, reshuffle: opts.reshuffle });
+      const page = await fetchFeedPage(params);
       clearTimeout(slowTimer);
       if (id !== requestId.current) return;
       if (page) {
         setItems(page.items);
         setNextCursor(page.nextCursor);
+        setTotal(page.total ?? page.items.length);
         setShowingCache(false);
         setStatus("live");
         library.seedFromFeed(page.items);
@@ -156,7 +171,9 @@ export default function FeedScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     void library.flush();
-    await load({ reshuffle: true });
+    const remote = await fetchMobileStreams();
+    if (remote) setStreams(remote);
+    await load({ force: true });
     setRefreshing(false);
   }, [load, library]);
 
@@ -166,7 +183,9 @@ export default function FeedScreen() {
         ? "Updating…"
         : "Loading…"
       : status === "live"
-        ? "Up to date"
+        ? total !== null
+          ? `${total} papers`
+          : "Up to date"
         : showingCache
           ? "Offline · saved copy"
           : "Offline";
@@ -264,15 +283,15 @@ export default function FeedScreen() {
         </View>
       )}
 
-      {/* Ranking mode + topics */}
+      {/* Sort mode + streams + sources */}
       <View style={[styles.filters, { borderBottomColor: colors.borderSubtle }]}>
         <View style={[styles.segment, { backgroundColor: colors.bgElevated }]}>
-          {MODES.map((m) => {
-            const active = m.id === rankMode;
+          {SORT_MODES.map((m) => {
+            const active = m.id === sort;
             return (
               <Pressable
                 key={m.id}
-                onPress={() => setRankMode(m.id)}
+                onPress={() => setSort(m.id)}
                 style={[styles.segmentBtn, active && { backgroundColor: colors.bgSurface }]}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
@@ -289,34 +308,83 @@ export default function FeedScreen() {
             );
           })}
         </View>
+        {streams.length > 0 ? (
+          <ScrollView
+            ref={chipsRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+          >
+            {[{ id: "all", title: "All Papers" }, ...streams].map((s) => {
+              const active = s.id === streamId;
+              return (
+                <Pressable
+                  key={s.id}
+                  onPress={() => setStreamId(s.id)}
+                  onLayout={(e) => {
+                    chipX.current[s.id] = e.nativeEvent.layout.x;
+                    if (active) chipsRef.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 16), animated: false });
+                  }}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? colors.textPrimary : "transparent",
+                      borderColor: active ? colors.textPrimary : colors.borderStrong,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.chipText, { color: active ? colors.bgCanvas : colors.textSecondary }]}
+                  >
+                    {s.title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
         <ScrollView
-          ref={chipsRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chips}
         >
-          {TOPICS.map((t) => {
-            const active = t.id === topicId;
+          <Pressable
+            onPress={() => setSelectedSources([])}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: selectedSources.length === 0 ? colors.bgElevated : "transparent",
+                borderColor: selectedSources.length === 0 ? colors.textSecondary : colors.borderStrong,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.chipText,
+                { color: selectedSources.length === 0 ? colors.textPrimary : colors.textSecondary },
+              ]}
+            >
+              All sources
+            </Text>
+          </Pressable>
+          {SOURCE_FILTERS.map((src) => {
+            const active = selectedSources.includes(src.id);
             return (
               <Pressable
-                key={t.id}
-                onPress={() => setTopicId(t.id)}
-                onLayout={(e) => {
-                  chipX.current[t.id] = e.nativeEvent.layout.x;
-                  if (active) chipsRef.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 16), animated: false });
-                }}
+                key={src.id}
+                onPress={() => toggleSource(src.id)}
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: active ? colors.textPrimary : "transparent",
-                    borderColor: active ? colors.textPrimary : colors.borderStrong,
+                    backgroundColor: active ? colors.accentSignal : "transparent",
+                    borderColor: active ? colors.accentSignal : colors.borderStrong,
                   },
                 ]}
               >
                 <Text
                   style={[styles.chipText, { color: active ? colors.bgCanvas : colors.textSecondary }]}
                 >
-                  {t.label}
+                  {src.label}
                 </Text>
               </Pressable>
             );
@@ -359,22 +427,31 @@ export default function FeedScreen() {
             <Text style={[styles.emptyBody, { color: colors.textSecondary }]}>
               {status === "offline"
                 ? "Check your connection. Papers in your Queue are still readable offline."
-                : debouncedQuery
-                  ? topicId !== "all"
-                    ? `Nothing in ${topic.label}. Try all topics or a broader term.`
-                    : "Try a broader term."
-                  : "New papers arrive every morning. Try another topic meanwhile."}
+                : debouncedQuery || selectedSources.length > 0
+                  ? activeStream
+                    ? `Nothing matches in ${activeStream.title}. Try clearing filters.`
+                    : "Try clearing your search or source filters."
+                  : "New papers arrive every morning."}
             </Text>
             {(() => {
-              // a no-match search inside a topic: the useful action is widening the topic
-              const widen = status !== "offline" && Boolean(debouncedQuery) && topicId !== "all";
+              const widen =
+                status !== "offline" &&
+                (Boolean(debouncedQuery) || selectedSources.length > 0 || streamId !== "all");
               return (
                 <Pressable
-                  onPress={() => (widen ? setTopicId("all") : void load())}
+                  onPress={() => {
+                    if (widen) {
+                      setStreamId("all");
+                      setSelectedSources([]);
+                      setQuery("");
+                    } else {
+                      void load();
+                    }
+                  }}
                   style={[styles.retry, { backgroundColor: colors.textPrimary }]}
                 >
                   <Text style={[styles.retryText, { color: colors.bgCanvas }]}>
-                    {widen ? "Search all topics" : "Try again"}
+                    {widen ? "Reset filters" : "Try again"}
                   </Text>
                 </Pressable>
               );

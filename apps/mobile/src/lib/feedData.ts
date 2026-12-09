@@ -1,6 +1,9 @@
-import type { FeedItem } from "@lekt/shared";
+import type { FeedItem, PaperSource, StreamSort } from "@lekt/shared";
 import mockFeedData from "@lekt/shared/fixtures/mock_cards.json";
 import { kvGet, kvSet } from "./kv";
+import type { StreamSummary } from "./topics";
+
+export type { PaperSource, StreamSort };
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -28,21 +31,21 @@ export function getInitialMockFeed(): FeedItem[] {
   return Array.isArray(data?.items) ? data.items.map(normalizeItem) : [];
 }
 
-export type RankingMode = "balanced" | "trending" | "deep";
-
 export interface FeedParams {
-  mode: RankingMode;
-  categories: readonly string[];
+  streamId: string;
+  sources: readonly PaperSource[];
+  sort: StreamSort;
   q: string;
 }
 
 export interface FeedPage {
   items: FeedItem[];
   nextCursor: string | null;
+  total?: number;
 }
 
 export function feedKey(p: FeedParams): string {
-  return `${p.mode}|${[...p.categories].sort().join(",")}|${p.q.trim().toLowerCase()}`;
+  return `${p.streamId}|${p.sort}|${[...p.sources].sort().join(",")}|${p.q.trim().toLowerCase()}`;
 }
 
 async function fetchJson<T>(url: string, timeoutMs: number, signal?: AbortSignal): Promise<T | null> {
@@ -62,35 +65,51 @@ async function fetchJson<T>(url: string, timeoutMs: number, signal?: AbortSignal
   }
 }
 
-const seenIds: string[] = [];
+export async function fetchMobileStreams(
+  opts: { apiUrl?: string; timeoutMs?: number } = {}
+): Promise<StreamSummary[] | null> {
+  const data = await fetchJson<StreamSummary[]>(
+    `${base(opts.apiUrl ?? DEFAULT_API_URL)}/v1/queries`,
+    opts.timeoutMs ?? 15000
+  );
+  if (!Array.isArray(data)) return null;
+  return data.filter(
+    (s): s is StreamSummary =>
+      Boolean(s) && typeof s.id === "string" && typeof s.title === "string" && typeof s.query_text === "string"
+  );
+}
 
 /**
- * One page of the feed. ``timeoutMs`` defaults to 65s because the free-tier API can take ~50s to
- * cold-boot; callers show cached content meanwhile, so the wait is never a blank screen.
+ * One page of a stream (`/v1/streams/{streamId}/papers`). ``timeoutMs`` defaults to 65s because
+ * the free-tier API can take ~50s to cold-boot; callers show cached content meanwhile.
  */
 export async function fetchFeedPage(
-  params: FeedParams & { cursor?: string | null; limit?: number; reshuffle?: boolean },
+  params: FeedParams & { cursor?: string | null; limit?: number },
   opts: { apiUrl?: string; timeoutMs?: number; signal?: AbortSignal } = {}
 ): Promise<FeedPage | null> {
   const qs = new URLSearchParams();
-  qs.set("mode", params.mode);
+  qs.set("sort", params.sort);
   qs.set("limit", String(params.limit ?? 15));
+  if (params.sources.length) qs.set("sources", params.sources.join(","));
   if (params.cursor) qs.set("cursor", params.cursor);
-  if (params.categories.length) qs.set("categories", params.categories.join(","));
   if (params.q.trim()) qs.set("q", params.q.trim());
-  if (params.reshuffle && !params.cursor) {
-    if (seenIds.length) qs.set("seen_ids", seenIds.slice(-45).join(","));
-    qs.set("seed", `${Date.now()}`);
-  }
-  const data = await fetchJson<{ items?: FeedItem[]; next_cursor?: string | null }>(
-    `${base(opts.apiUrl ?? DEFAULT_API_URL)}/v1/feed?${qs.toString()}`,
+
+  const data = await fetchJson<{
+    items?: FeedItem[];
+    next_cursor?: string | null;
+    total?: number;
+  }>(
+    `${base(opts.apiUrl ?? DEFAULT_API_URL)}/v1/streams/${encodeURIComponent(params.streamId)}/papers?${qs.toString()}`,
     opts.timeoutMs ?? 65000,
     opts.signal
   );
   if (!data || !Array.isArray(data.items)) return null;
   const items = data.items.map(normalizeItem);
-  for (const it of items) if (!seenIds.includes(it.paper.id)) seenIds.push(it.paper.id);
-  return { items, nextCursor: data.next_cursor ?? null };
+  return {
+    items,
+    nextCursor: data.next_cursor ?? null,
+    total: typeof data.total === "number" ? data.total : items.length,
+  };
 }
 
 // ---- last-seen feed cache (instant launch) -------------------------------------------------

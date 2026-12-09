@@ -84,3 +84,21 @@ test("resolveAudioUrl resolves absolute, relative, and fallback paths", () => {
     "https://cdn.lekt.app/a.mp3"
   );
 });
+
+test("StreamFeedResponseSchema validates items, next_cursor, and total", async () => {
+  const shared = await import("@lekt/shared");
+  const mockJson = JSON.parse(
+    fs.readFileSync(
+      path.resolve(mobileRoot, "../../packages/shared/fixtures/mock_cards.json"),
+      "utf8"
+    )
+  );
+  const parsed = shared.StreamFeedResponseSchema.safeParse({
+    items: mockJson.items,
+    next_cursor: "15",
+    total: 44,
+  });
+  assert.equal(parsed.success, true);
+  assert.equal(shared.StreamSortSchema.safeParse("trending").success, true);
+  assert.equal(shared.PaperSourceSchema.safeParse("hackernews").success, true);
+});

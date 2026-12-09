@@ -1,19 +1,22 @@
-export interface Topic {
+import type { PaperSource, StreamSort } from "@lekt/shared";
+
+export interface StreamSummary {
   id: string;
-  label: string;
-  categories: readonly string[];
+  title: string;
+  query_text: string;
 }
 
-/** Feed topics. Filtering happens server-side (`/v1/feed?categories=`). */
-export const TOPICS: readonly Topic[] = [
-  { id: "all", label: "For you", categories: [] },
-  { id: "llm", label: "Language & LLMs", categories: ["cs.CL"] },
-  { id: "ml", label: "Machine learning", categories: ["cs.LG", "stat.ML"] },
-  { id: "vision", label: "Vision", categories: ["cs.CV"] },
-  { id: "ai", label: "AI & agents", categories: ["cs.AI"] },
-  { id: "robotics", label: "Robotics", categories: ["cs.RO"] },
-  { id: "retrieval", label: "Search & retrieval", categories: ["cs.IR"] },
-  { id: "neuro", label: "Neural & evolutionary", categories: ["cs.NE"] },
+export const SOURCE_FILTERS: ReadonlyArray<{ id: PaperSource; label: string }> = [
+  { id: "arxiv", label: "arXiv" },
+  { id: "huggingface", label: "Hugging Face" },
+  { id: "hackernews", label: "Hacker News" },
+];
+
+export const SORT_MODES: ReadonlyArray<{ id: StreamSort; label: string }> = [
+  { id: "relevance", label: "Relevance" },
+  { id: "newest", label: "Newest" },
+  { id: "trending", label: "Trending" },
+  { id: "cited", label: "Cited" },
 ];
 
 const CATEGORY_LABELS: Record<string, string> = {
