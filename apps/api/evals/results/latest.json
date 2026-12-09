@@ -1,0 +1,643 @@
+{
+  "date": "2026-12-08",
+  "model": "accounts/fireworks/models/minimax-m3p1-flash",
+  "summary": {
+    "papers": 20,
+    "evaluated": 19,
+    "no_full_text": 1,
+    "errors": 0,
+    "first_attempt": {
+      "schema_valid_rate": 1.0,
+      "card_pass_rate": 0.5789473684210527,
+      "claim_faithfulness": 0.9681647940074907,
+      "checked_claims": 534,
+      "numbers": 289,
+      "unsupported_number_rate": 0.0034602076124567475
+    },
+    "with_gate": {
+      "schema_valid_rate": 1.0,
+      "card_pass_rate": 1.0,
+      "claim_faithfulness": 1.0,
+      "checked_claims": 523,
+      "numbers": 276,
+      "unsupported_number_rate": 0.0,
+      "verified_first_try": 11,
+      "repaired": 8,
+      "flagged": 0
+    },
+    "mean_attempts": 1.5789473684210527,
+    "latency_p50_s": 64.43,
+    "latency_p95_s": 150.46900000000002,
+    "sources": {
+      "arxiv_html": 19
+    }
+  },
+  "papers": [
+    {
+      "arxiv_id": "2612.07890",
+      "title": "CodeV: Taming Video Generation via Agentic Coding",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 2,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 25,
+        "ungrounded": 1,
+        "numbers": 12,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "CodeV renders video from executable code proxies, beating open-source SOTA on constraints"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 16,
+        "ungrounded": 0,
+        "numbers": 3,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "CodeV generates executable code as a proxy, then renders photorealistic video from it"
+      },
+      "final_status": "repaired",
+      "seconds": 87.55,
+      "attempt_seconds": [
+        48.13,
+        38.76
+      ]
+    },
+    {
+      "arxiv_id": "2612.07628",
+      "title": "PokéWorld: Training Video World Models for an Hours-Long Role-Playing Game",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 46,
+        "ungrounded": 0,
+        "numbers": 33,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Partner recall 31%→91%, history-dependent events 1%→86% on hours-long Pokémon Emerald"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 46,
+        "ungrounded": 0,
+        "numbers": 33,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Partner recall 31%→91%, history-dependent events 1%→86% on hours-long Pokémon Emerald"
+      },
+      "final_status": "verified",
+      "seconds": 42.23,
+      "attempt_seconds": [
+        41.19
+      ]
+    },
+    {
+      "arxiv_id": "2612.07395",
+      "title": "MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 43,
+        "ungrounded": 0,
+        "numbers": 30,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "KV cache cut 4x; FP8 sparse attention 4.48x prefill, 8.00x decode vs MSA"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 43,
+        "ungrounded": 0,
+        "numbers": 30,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "KV cache cut 4x; FP8 sparse attention 4.48x prefill, 8.00x decode vs MSA"
+      },
+      "final_status": "verified",
+      "seconds": 43.48,
+      "attempt_seconds": [
+        42.06
+      ]
+    },
+    {
+      "arxiv_id": "2612.07271",
+      "title": "MobileWorld-Safety: Benchmarking Safe and Compliant Mobile-Use Agents",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 2,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 33,
+        "ungrounded": 1,
+        "numbers": 20,
+        "unsupported_numbers": 1,
+        "unsupported": [
+          "16.6"
+        ],
+        "hook": "180 tasks, 10 safety challenges; score requires passing completion, safety, and autonomy together"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 30,
+        "ungrounded": 0,
+        "numbers": 17,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "180 tasks, 10 safety challenges; best model Gemini-4-Argon scores only 69.1%"
+      },
+      "final_status": "repaired",
+      "seconds": 92.74,
+      "attempt_seconds": [
+        53.74,
+        38.21
+      ]
+    },
+    {
+      "arxiv_id": "2612.06392",
+      "title": "VideoPkg: Bringing Code-as-Action to Small Video Agents",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 22,
+        "ungrounded": 0,
+        "numbers": 9,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "VideoPkg + CAVH let a 2B video agent run Python for clip extraction, cropping and web search"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 22,
+        "ungrounded": 0,
+        "numbers": 9,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "VideoPkg + CAVH let a 2B video agent run Python for clip extraction, cropping and web search"
+      },
+      "final_status": "verified",
+      "seconds": 44.91,
+      "attempt_seconds": [
+        43.78
+      ]
+    },
+    {
+      "arxiv_id": "2612.05783",
+      "title": "The True Teacher Is Data: Matching Diffusion Rollouts to Data Distributions",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 23,
+        "ungrounded": 0,
+        "numbers": 10,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "DaRo supervises 8-step rollouts with noised target images, no teacher scores"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 23,
+        "ungrounded": 0,
+        "numbers": 10,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "DaRo supervises 8-step rollouts with noised target images, no teacher scores"
+      },
+      "final_status": "verified",
+      "seconds": 73.45,
+      "attempt_seconds": [
+        72.74
+      ]
+    },
+    {
+      "arxiv_id": "2612.05000",
+      "title": "EasySwitch: Flexible Reference Switching for Long-Horizon Consistent Streaming Avatars",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 48,
+        "ungrounded": 0,
+        "numbers": 35,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Reference features persist by ID across chunks and are gated to current content"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 48,
+        "ungrounded": 0,
+        "numbers": 35,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Reference features persist by ID across chunks and are gated to current content"
+      },
+      "final_status": "verified",
+      "seconds": 54.46,
+      "attempt_seconds": [
+        54.17
+      ]
+    },
+    {
+      "arxiv_id": "2612.04464",
+      "title": "ORGWorld: Benchmarking AI Agents as Collaborative Coworkers in Realistic Company Environments",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 2,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 41,
+        "ungrounded": 1,
+        "numbers": 29,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Best model passes only 69.6% of full workdays; 17 of 56 remain unsolved"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 49,
+        "ungrounded": 0,
+        "numbers": 36,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Best model passes only 69.6% of full workdays; 17 of 56 remain unsolved"
+      },
+      "final_status": "repaired",
+      "seconds": 80.87,
+      "attempt_seconds": [
+        35.8,
+        44.08
+      ]
+    },
+    {
+      "arxiv_id": "2612.03822",
+      "title": "Inverse VFX: Recovering Executable Effect Trees from Text and Video",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 19,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 18,
+        "ungrounded": 0,
+        "numbers": 5,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Effect trees: LLM-written, engine-compiled VFX from text plus 8 reference frames"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 18,
+        "ungrounded": 0,
+        "numbers": 5,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Effect trees: LLM-written, engine-compiled VFX from text plus 8 reference frames"
+      },
+      "final_status": "verified",
+      "seconds": 64.43,
+      "attempt_seconds": [
+        60.54
+      ]
+    },
+    {
+      "arxiv_id": "2611.35062",
+      "title": "Toward Social World Models: Emergent Stories and Playable Cinematic Worlds",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 9,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Zoooo-WM: social simulation → story discovery → executable scenes → streamed cinematic video"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Zoooo-WM: social simulation → story discovery → executable scenes → streamed cinematic video"
+      },
+      "final_status": "verified",
+      "seconds": 44.76,
+      "attempt_seconds": [
+        44.44
+      ]
+    },
+    {
+      "arxiv_id": "2505.20003",
+      "title": "TabPFN: One Model to Rule Them All?",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 11,
+      "attempts": 2,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 22,
+        "ungrounded": 2,
+        "numbers": 9,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "TabPFN applied out-of-the-box to SSL estimation, covariate shift, and CATE"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 22,
+        "ungrounded": 0,
+        "numbers": 9,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "TabPFN beats specialized methods on SSL, covariate shift, and CATE estimation"
+      },
+      "final_status": "repaired",
+      "seconds": 127.75,
+      "attempt_seconds": [
+        72.29,
+        53.63
+      ]
+    },
+    {
+      "arxiv_id": "2505.15516",
+      "title": "Explainable embeddings with Distance Explainer",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 14,
+        "ungrounded": 0,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "RISE-style saliency now explains distances between embedding points, not just class scores"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 14,
+        "ungrounded": 0,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "RISE-style saliency now explains distances between embedding points, not just class scores"
+      },
+      "final_status": "verified",
+      "seconds": 45.01,
+      "attempt_seconds": [
+        44.41
+      ]
+    },
+    {
+      "arxiv_id": "2505.14240",
+      "title": "Learning with Local Search MCMC Layers",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 13,
+        "ungrounded": 1,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Local search moves become MCMC proposals, giving differentiable layers without exact solvers"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 15,
+        "ungrounded": 0,
+        "numbers": 2,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Local search moves become MCMC proposals, giving differentiable layers without exact solvers"
+      },
+      "final_status": "repaired",
+      "seconds": 149.96,
+      "attempt_seconds": [
+        43.9,
+        55.11,
+        49.42
+      ]
+    },
+    {
+      "arxiv_id": "2412.13041",
+      "title": "Harnessing Event Sensory Data for Error Pattern Prediction in Vehicles: A Language Model Approach",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 33,
+        "ungrounded": 4,
+        "numbers": 20,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "CarFormer+EPredictor: 80% F1 on error-pattern prediction, 58.4h time-forecast MAE"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 24,
+        "ungrounded": 0,
+        "numbers": 11,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Two Transformers predict vehicle error patterns and their timing from DTC sequences"
+      },
+      "final_status": "repaired",
+      "seconds": 155.05,
+      "attempt_seconds": [
+        52.39,
+        48.06,
+        54.25
+      ]
+    },
+    {
+      "arxiv_id": "2411.15664",
+      "title": "Enabling Efficient Serverless Inference Serving for LLM (Large Language Model) in the Cloud",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 37,
+        "ungrounded": 0,
+        "numbers": 24,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "ServerlessLLM cuts LLM cold starts 6–8x via multitier checkpoint loading"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 37,
+        "ungrounded": 0,
+        "numbers": 24,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "ServerlessLLM cuts LLM cold starts 6–8x via multitier checkpoint loading"
+      },
+      "final_status": "verified",
+      "seconds": 40.11,
+      "attempt_seconds": [
+        39.84
+      ]
+    },
+    {
+      "arxiv_id": "2411.13711",
+      "title": "Almost Sure Convergence Rates and Concentration of Stochastic Approximation and Reinforcement Learning with Markovian Noise",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 45,
+        "ungrounded": 1,
+        "numbers": 32,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "First a.s. rate and sub-Weibull maximal concentration for contractive SA with Markovian noise"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 49,
+        "ungrounded": 0,
+        "numbers": 36,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "First a.s. convergence rate and sub-Weibull maximal concentration for SA with Markovian noise"
+      },
+      "final_status": "repaired",
+      "seconds": 132.17,
+      "attempt_seconds": [
+        38.62,
+        45.98,
+        45.44
+      ]
+    },
+    {
+      "arxiv_id": "2410.23386",
+      "status": "no_full_text"
+    },
+    {
+      "arxiv_id": "2409.03962",
+      "title": "Average Causal Effect Estimation in DAGs with Hidden Variables: Beyond Back-Door and Front-Door Criteria",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 22,
+        "ungrounded": 0,
+        "numbers": 9,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "One-step and TMLE estimators for ACE in hidden-variable DAGs without mediator density estimation"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 22,
+        "ungrounded": 0,
+        "numbers": 9,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "One-step and TMLE estimators for ACE in hidden-variable DAGs without mediator density estimation"
+      },
+      "final_status": "verified",
+      "seconds": 46.89,
+      "attempt_seconds": [
+        40.47
+      ]
+    },
+    {
+      "arxiv_id": "2409.02390",
+      "title": "Neural Dynamics Model of Visual Decision-Making: Learning from Human Experts",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 5,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 15,
+        "ungrounded": 0,
+        "numbers": 2,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "LIF neural dynamics model of the dorsal visual pathway matches human RDK behavior with fewer parameters than CNNs"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 15,
+        "ungrounded": 0,
+        "numbers": 2,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "LIF neural dynamics model of the dorsal visual pathway matches human RDK behavior with fewer parameters than CNNs"
+      },
+      "final_status": "verified",
+      "seconds": 37.01,
+      "attempt_seconds": [
+        36.5
+      ]
+    },
+    {
+      "arxiv_id": "2409.00696",
+      "title": "Polyrating: A Cost-Effective and Bias-Aware Rating System for LLM Evaluation",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 2,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 21,
+        "ungrounded": 6,
+        "numbers": 8,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Polyrating cuts human eval cost 59% for new models, 77% for new tasks, and quantifies judge bias"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 17,
+        "ungrounded": 0,
+        "numbers": 4,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Polyrating: a multivariate MAP rating system that quantifies judge bias and reuses existing scores"
+      },
+      "final_status": "repaired",
+      "seconds": 87.05,
+      "attempt_seconds": [
+        42.07,
+        43.69
+      ]
+    }
+  ]
+}

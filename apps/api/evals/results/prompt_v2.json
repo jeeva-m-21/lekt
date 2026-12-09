@@ -1,0 +1,918 @@
+{
+  "date": "2026-12-08",
+  "model": "accounts/fireworks/models/minimax-m3p1-flash",
+  "prompt": "v2",
+  "reasoning_effort": "low",
+  "summary": {
+    "papers": 20,
+    "evaluated": 19,
+    "no_full_text": 1,
+    "errors": 0,
+    "first_attempt": {
+      "schema_valid_rate": 1.0,
+      "card_pass_rate": 0.7894736842105263,
+      "claim_faithfulness": 0.9695431472081218,
+      "checked_claims": 394,
+      "numbers": 155,
+      "unsupported_number_rate": 0.04516129032258064,
+      "readable_rate": 0.15789473684210525,
+      "flesch": 30.731578947368423,
+      "words_per_sentence": 21.405263157894737
+    },
+    "with_gate": {
+      "schema_valid_rate": 1.0,
+      "card_pass_rate": 0.8947368421052632,
+      "claim_faithfulness": 0.9893899204244032,
+      "checked_claims": 377,
+      "numbers": 139,
+      "unsupported_number_rate": 0.007194244604316547,
+      "readable_rate": 0.21052631578947367,
+      "flesch": 29.96315789473684,
+      "words_per_sentence": 22.53157894736842,
+      "verified_first_try": 15,
+      "repaired": 2,
+      "flagged": 2
+    },
+    "mean_attempts": 2.5789473684210527,
+    "latency_p50_s": 109.49,
+    "latency_p95_s": 143.343,
+    "sources": {
+      "arxiv_html": 19
+    }
+  },
+  "papers": [
+    {
+      "arxiv_id": "2612.07890",
+      "title": "CodeV: Taming Video Generation via Agentic Coding",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 2,
+      "first": {
+        "outcome": "grounded",
+        "checked": 15,
+        "ungrounded": 0,
+        "numbers": 3,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "CodeV turns instructions into executable code that plans the scene, then renders photorealistic video obeying complex action, camera, and state rules.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: VGIF — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 17.3,
+        "words_per_sentence": 19.3
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 15,
+        "ungrounded": 0,
+        "numbers": 3,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "CodeV turns instructions into executable code that plans the scene, then renders photorealistic video obeying complex action, camera, and state rules.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: VGIF — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 17.3,
+        "words_per_sentence": 19.3
+      },
+      "final_status": "verified",
+      "seconds": 70.63,
+      "attempt_seconds": [
+        32.65,
+        34.73
+      ]
+    },
+    {
+      "arxiv_id": "2612.07628",
+      "title": "PokéWorld: Training Video World Models for an Hours-Long Role-Playing Game",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 35,
+        "ungrounded": 0,
+        "numbers": 23,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A three-stage training recipe lets a video world model stay consistent over 2.25 hours of role-playing, judged on a new game-logic benchmark.",
+        "readability_issues": 0,
+        "readability": [],
+        "flesch": 49.6,
+        "words_per_sentence": 19.1
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 35,
+        "ungrounded": 0,
+        "numbers": 23,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A three-stage training recipe lets a video world model stay consistent over 2.25 hours of role-playing, judged on a new game-logic benchmark.",
+        "readability_issues": 0,
+        "readability": [],
+        "flesch": 49.6,
+        "words_per_sentence": 19.1
+      },
+      "final_status": "verified",
+      "seconds": 41.15,
+      "attempt_seconds": [
+        38.28
+      ]
+    },
+    {
+      "arxiv_id": "2612.07395",
+      "title": "MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 35,
+        "ungrounded": 2,
+        "numbers": 22,
+        "unsupported_numbers": 2,
+        "unsupported": [
+          "4.5",
+          "4.5"
+        ],
+        "hook": "MiniMax's new sparse attention shrinks the key-value cache 4x and runs 4.5x to 8x faster than its first version on long contexts.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: KV, MSA2, TFLOP, FP8 — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 37.9,
+        "words_per_sentence": 17.7
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 29,
+        "ungrounded": 0,
+        "numbers": 17,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A GPU-tuned sparse attention design reaches 4x the throughput of its predecessor and shrinks the key-value cache 4x, now live in MiniMax-M4.",
+        "readability_issues": 1,
+        "readability": [
+          "problem[1]: a sentence has 35 words (keep sentences under 32)"
+        ],
+        "flesch": 36.2,
+        "words_per_sentence": 22.1
+      },
+      "final_status": "repaired",
+      "seconds": 108.64,
+      "attempt_seconds": [
+        32.69,
+        39.21,
+        32.9
+      ]
+    },
+    {
+      "arxiv_id": "2612.07271",
+      "title": "MobileWorld-Safety: Benchmarking Safe and Compliant Mobile-Use Agents",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 2,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 27,
+        "ungrounded": 4,
+        "numbers": 14,
+        "unsupported_numbers": 4,
+        "unsupported": [
+          "16.6",
+          "69.1",
+          "46.7",
+          "63.3"
+        ],
+        "hook": "A new benchmark of 180 phone tasks shows the best AI agent that operates smartphones still cannot be safe, useful and appropriately cautious at once.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: UI — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 45.6,
+        "words_per_sentence": 16.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 19,
+        "ungrounded": 0,
+        "numbers": 6,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new benchmark of 180 phone tasks shows today's smartphone agents rarely finish the job safely, helpfully, and with the right amount of user contact.",
+        "readability_issues": 0,
+        "readability": [],
+        "flesch": 41.3,
+        "words_per_sentence": 27.8
+      },
+      "final_status": "repaired",
+      "seconds": 92.35,
+      "attempt_seconds": [
+        39.71,
+        51.33
+      ]
+    },
+    {
+      "arxiv_id": "2612.06392",
+      "title": "VideoPkg: Bringing Code-as-Action to Small Video Agents",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 22,
+        "ungrounded": 0,
+        "numbers": 9,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A Python helper package lets small 2B video agents write reliable code to find and crop video evidence, beating their own base model.",
+        "readability_issues": 3,
+        "readability": [
+          "problem[0]: a sentence has 34 words (keep sentences under 32)",
+          "audio_script: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: CAVH — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 35.6,
+        "words_per_sentence": 23.8
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 22,
+        "ungrounded": 0,
+        "numbers": 9,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A Python helper package lets small 2B video agents write reliable code to find and crop video evidence, beating their own base model.",
+        "readability_issues": 3,
+        "readability": [
+          "problem[0]: a sentence has 34 words (keep sentences under 32)",
+          "audio_script: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: CAVH — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 35.6,
+        "words_per_sentence": 23.8
+      },
+      "final_status": "verified",
+      "seconds": 129.15,
+      "attempt_seconds": [
+        44.74,
+        41.1,
+        41.78
+      ]
+    },
+    {
+      "arxiv_id": "2612.05783",
+      "title": "The True Teacher Is Data: Matching Diffusion Rollouts to Data Distributions",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 19,
+        "ungrounded": 0,
+        "numbers": 6,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new post-training method teaches few-step image generators from target images alone, so black-box teachers are no longer needed.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: GPT, DINO, SigLIP, FID, HPSv3, FD, DPG — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 27.4,
+        "words_per_sentence": 22.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 19,
+        "ungrounded": 0,
+        "numbers": 6,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new post-training method teaches few-step image generators from target images alone, so black-box teachers are no longer needed.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: GPT, DINO, SigLIP, FID, HPSv3, FD, DPG — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 27.4,
+        "words_per_sentence": 22.5
+      },
+      "final_status": "verified",
+      "seconds": 148.86,
+      "attempt_seconds": [
+        38.93,
+        52.52,
+        56.8
+      ]
+    },
+    {
+      "arxiv_id": "2612.05000",
+      "title": "EasySwitch: Flexible Reference Switching for Long-Horizon Consistent Streaming Avatars",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 24,
+        "ungrounded": 0,
+        "numbers": 11,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "EasySwitch lets a streaming avatar show a product, switch away, then show it again with the same look while the avatar and background stay unchanged.",
+        "readability_issues": 2,
+        "readability": [
+          "audio_script: a sentence has 35 words (keep sentences under 32)",
+          "undefined acronyms: HOIVG, NVIDIA, GB, ChatGPT — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 30.5,
+        "words_per_sentence": 25.8
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 24,
+        "ungrounded": 0,
+        "numbers": 11,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "EasySwitch lets a streaming avatar show a product, switch away, then show it again with the same look while the avatar and background stay unchanged.",
+        "readability_issues": 2,
+        "readability": [
+          "audio_script: a sentence has 35 words (keep sentences under 32)",
+          "undefined acronyms: HOIVG, NVIDIA, GB, ChatGPT — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 30.5,
+        "words_per_sentence": 25.8
+      },
+      "final_status": "verified",
+      "seconds": 117.57,
+      "attempt_seconds": [
+        30.99,
+        46.54,
+        39.58
+      ]
+    },
+    {
+      "arxiv_id": "2612.04464",
+      "title": "ORGWorld: Benchmarking AI Agents as Collaborative Coworkers in Realistic Company Environments",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 2,
+      "first": {
+        "outcome": "grounded",
+        "checked": 32,
+        "ungrounded": 0,
+        "numbers": 20,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new benchmark asks whether AI agents can handle a full company workday unsupervised, and finds that even the best model still misses much of the job.",
+        "readability_issues": 2,
+        "readability": [
+          "audio_script: a sentence has 33 words (keep sentences under 32)",
+          "undefined acronyms: GPT — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 49.3,
+        "words_per_sentence": 19.8
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 32,
+        "ungrounded": 0,
+        "numbers": 20,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new benchmark asks whether AI agents can handle a full company workday unsupervised, and finds that even the best model still misses much of the job.",
+        "readability_issues": 2,
+        "readability": [
+          "audio_script: a sentence has 33 words (keep sentences under 32)",
+          "undefined acronyms: GPT — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 49.3,
+        "words_per_sentence": 19.8
+      },
+      "final_status": "verified",
+      "seconds": 74.64,
+      "attempt_seconds": [
+        34.0,
+        36.73
+      ]
+    },
+    {
+      "arxiv_id": "2612.03822",
+      "title": "Inverse VFX: Recovering Executable Effect Trees from Text and Video",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 19,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 14,
+        "ungrounded": 0,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A fine-tuned small model writes game-engine effect programs from text and video, so visual effects become editable code instead of unchangeable pixels.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: SpeLL, VFX — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 32.4,
+        "words_per_sentence": 25.8
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 14,
+        "ungrounded": 0,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A fine-tuned small model writes game-engine effect programs from text and video, so visual effects become editable code instead of unchangeable pixels.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: SpeLL, VFX — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 32.4,
+        "words_per_sentence": 25.8
+      },
+      "final_status": "verified",
+      "seconds": 142.73,
+      "attempt_seconds": [
+        44.78,
+        49.02,
+        47.64
+      ]
+    },
+    {
+      "arxiv_id": "2611.35062",
+      "title": "Toward Social World Models: Emergent Stories and Playable Cinematic Worlds",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 9,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Zoooo-WM simulates a persistent society whose characters form relationships, then turns their history into cinematic video that viewers can watch and steer.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: WM — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 25.0,
+        "words_per_sentence": 17.6
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Zoooo-WM simulates a persistent society whose characters form relationships, then turns their history into cinematic video that viewers can watch and steer.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: WM — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 25.0,
+        "words_per_sentence": 17.6
+      },
+      "final_status": "verified",
+      "seconds": 109.49,
+      "attempt_seconds": [
+        34.12,
+        42.0,
+        33.13
+      ]
+    },
+    {
+      "arxiv_id": "2505.20003",
+      "title": "TabPFN: One Model to Rule Them All?",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 11,
+      "attempts": 2,
+      "first": {
+        "outcome": "grounded",
+        "checked": 19,
+        "ungrounded": 0,
+        "numbers": 6,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A statistics explainer shows the pretrained tabular transformer TabPFN can beat specialized methods on semi-supervised, shift, and causal tasks.",
+        "readability_issues": 4,
+        "readability": [
+          "method[2]: a sentence has 36 words (keep sentences under 32)",
+          "results[1]: a sentence has 34 words (keep sentences under 32)",
+          "audio_script: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: TabPFN, UCI, ACIC, LASSO — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 18.3,
+        "words_per_sentence": 22.6
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 19,
+        "ungrounded": 0,
+        "numbers": 6,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A statistics explainer shows the pretrained tabular transformer TabPFN can beat specialized methods on semi-supervised, shift, and causal tasks.",
+        "readability_issues": 4,
+        "readability": [
+          "method[2]: a sentence has 36 words (keep sentences under 32)",
+          "results[1]: a sentence has 34 words (keep sentences under 32)",
+          "audio_script: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: TabPFN, UCI, ACIC, LASSO — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 18.3,
+        "words_per_sentence": 22.6
+      },
+      "final_status": "verified",
+      "seconds": 117.26,
+      "attempt_seconds": [
+        48.57,
+        67.16
+      ]
+    },
+    {
+      "arxiv_id": "2505.15516",
+      "title": "Explainable embeddings with Distance Explainer",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new explainer shows which image regions make two embeddings similar or different, filling a gap in explainable AI for vector spaces.",
+        "readability_issues": 2,
+        "readability": [
+          "method[0]: a sentence has 35 words (keep sentences under 32)",
+          "undefined acronyms: RISE, CLIP — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 29.0,
+        "words_per_sentence": 25.2
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new explainer shows which image regions make two embeddings similar or different, filling a gap in explainable AI for vector spaces.",
+        "readability_issues": 2,
+        "readability": [
+          "method[0]: a sentence has 35 words (keep sentences under 32)",
+          "undefined acronyms: RISE, CLIP — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 29.0,
+        "words_per_sentence": 25.2
+      },
+      "final_status": "verified",
+      "seconds": 108.33,
+      "attempt_seconds": [
+        36.0,
+        40.44,
+        31.31
+      ]
+    },
+    {
+      "arxiv_id": "2505.14240",
+      "title": "Learning with Local Search MCMC Layers",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 12,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Local search heuristics become differentiable neural network layers, so NP-hard optimization problems can be trained on without an exact solver.",
+        "readability_issues": 4,
+        "readability": [
+          "problem[0]: a sentence has 36 words (keep sentences under 32)",
+          "problem[2]: a sentence has 35 words (keep sentences under 32)",
+          "results[0]: a sentence has 37 words (keep sentences under 32)",
+          "undefined acronyms: NP, MCMC — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 24.9,
+        "words_per_sentence": 22.2
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 12,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Local search heuristics become differentiable neural network layers, so NP-hard optimization problems can be trained on without an exact solver.",
+        "readability_issues": 4,
+        "readability": [
+          "problem[0]: a sentence has 36 words (keep sentences under 32)",
+          "problem[2]: a sentence has 35 words (keep sentences under 32)",
+          "results[0]: a sentence has 37 words (keep sentences under 32)",
+          "undefined acronyms: NP, MCMC — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 24.9,
+        "words_per_sentence": 22.2
+      },
+      "final_status": "verified",
+      "seconds": 109.73,
+      "attempt_seconds": [
+        31.24,
+        50.08,
+        26.89
+      ]
+    },
+    {
+      "arxiv_id": "2412.13041",
+      "title": "Harnessing Event Sensory Data for Error Pattern Prediction in Vehicles: A Language Model Approach",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 26,
+        "ungrounded": 3,
+        "numbers": 13,
+        "unsupported_numbers": 1,
+        "unsupported": [
+          "58"
+        ],
+        "hook": "Two language models read a car's error-code history like a sentence and forecast which fault is coming and when, using half the codes.",
+        "readability_issues": 0,
+        "readability": [],
+        "flesch": 37.5,
+        "words_per_sentence": 19.5
+      },
+      "final": {
+        "outcome": "ungrounded",
+        "checked": 26,
+        "ungrounded": 3,
+        "numbers": 13,
+        "unsupported_numbers": 1,
+        "unsupported": [
+          "58"
+        ],
+        "hook": "Two language models read a car's error-code history like a sentence and forecast which fault is coming and when, using half the codes.",
+        "readability_issues": 0,
+        "readability": [],
+        "flesch": 37.5,
+        "words_per_sentence": 19.5
+      },
+      "final_status": "flagged",
+      "seconds": 109.49,
+      "attempt_seconds": [
+        33.33,
+        35.88,
+        39.1
+      ]
+    },
+    {
+      "arxiv_id": "2411.15664",
+      "title": "Enabling Efficient Serverless Inference Serving for LLM (Large Language Model) in the Cloud",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 23,
+        "ungrounded": 0,
+        "numbers": 10,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A review explains how ServerlessLLM cuts LLM cold-start delays by loading model checkpoints from idle server storage instead of the network.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: LLaMA, GB, BERT, SSDs, TB, NVMe, SATA, PCIe — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 44.4,
+        "words_per_sentence": 24.7
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 23,
+        "ungrounded": 0,
+        "numbers": 10,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A review explains how ServerlessLLM cuts LLM cold-start delays by loading model checkpoints from idle server storage instead of the network.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: LLaMA, GB, BERT, SSDs, TB, NVMe, SATA, PCIe — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 44.4,
+        "words_per_sentence": 24.7
+      },
+      "final_status": "verified",
+      "seconds": 128.17,
+      "attempt_seconds": [
+        31.88,
+        51.56,
+        44.55
+      ]
+    },
+    {
+      "arxiv_id": "2411.13711",
+      "title": "Almost Sure Convergence Rates and Concentration of Stochastic Approximation and Reinforcement Learning with Markovian Noise",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 20,
+        "ungrounded": 0,
+        "numbers": 7,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Reinforcement learning theory finally gets convergence rates and concentration bounds when the data comes from a Markov chain instead of independent samples.",
+        "readability_issues": 2,
+        "readability": [
+          "results[2]: a sentence has 38 words (keep sentences under 32)",
+          "limitations[2]: a sentence has 34 words (keep sentences under 32)"
+        ],
+        "flesch": 27.1,
+        "words_per_sentence": 22.8
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 20,
+        "ungrounded": 0,
+        "numbers": 7,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Reinforcement learning theory finally gets convergence rates and concentration bounds when the data comes from a Markov chain instead of independent samples.",
+        "readability_issues": 2,
+        "readability": [
+          "results[2]: a sentence has 38 words (keep sentences under 32)",
+          "limitations[2]: a sentence has 34 words (keep sentences under 32)"
+        ],
+        "flesch": 27.1,
+        "words_per_sentence": 22.8
+      },
+      "final_status": "verified",
+      "seconds": 109.89,
+      "attempt_seconds": [
+        40.69,
+        31.06,
+        36.86
+      ]
+    },
+    {
+      "arxiv_id": "2410.23386",
+      "status": "no_full_text"
+    },
+    {
+      "arxiv_id": "2409.03962",
+      "title": "Average Causal Effect Estimation in DAGs with Hidden Variables: Beyond Back-Door and Front-Door Criteria",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 1,
+      "first": {
+        "outcome": "grounded",
+        "checked": 16,
+        "ungrounded": 0,
+        "numbers": 4,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new estimation framework identifies causal effects in graphs with hidden confounders without estimating mediator densities, and ships as an R package.",
+        "readability_issues": 0,
+        "readability": [],
+        "flesch": -5.8,
+        "words_per_sentence": 25.3
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 16,
+        "ungrounded": 0,
+        "numbers": 4,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new estimation framework identifies causal effects in graphs with hidden confounders without estimating mediator densities, and ships as an R package.",
+        "readability_issues": 0,
+        "readability": [],
+        "flesch": -5.8,
+        "words_per_sentence": 25.3
+      },
+      "final_status": "verified",
+      "seconds": 41.91,
+      "attempt_seconds": [
+        39.11
+      ]
+    },
+    {
+      "arxiv_id": "2409.02390",
+      "title": "Neural Dynamics Model of Visual Decision-Making: Learning from Human Experts",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 5,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 12,
+        "ungrounded": 0,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A brain-inspired spiking model of motion perception matches human behavior with fewer parameters than CNNs and breaks down less under damage.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: NMDA, MT, LIP, MRI — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 19.3,
+        "words_per_sentence": 17.9
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 12,
+        "ungrounded": 0,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A brain-inspired spiking model of motion perception matches human behavior with fewer parameters than CNNs and breaks down less under damage.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: NMDA, MT, LIP, MRI — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 19.3,
+        "words_per_sentence": 17.9
+      },
+      "final_status": "verified",
+      "seconds": 94.59,
+      "attempt_seconds": [
+        29.58,
+        29.5,
+        35.19
+      ]
+    },
+    {
+      "arxiv_id": "2409.00696",
+      "title": "Polyrating: A Cost-Effective and Bias-Aware Rating System for LLM Evaluation",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 17,
+        "ungrounded": 3,
+        "numbers": 5,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new LLM rating system measures judge bias and cuts human evaluation cost by up to 77% by reusing existing scores.",
+        "readability_issues": 1,
+        "readability": [
+          "results[0]: a sentence has 33 words (keep sentences under 32)"
+        ],
+        "flesch": 38.6,
+        "words_per_sentence": 18.6
+      },
+      "final": {
+        "outcome": "ungrounded",
+        "checked": 14,
+        "ungrounded": 1,
+        "numbers": 2,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "A new rating system for LLM evaluations measures judge bias, cuts the cost of human ratings, and compares model scores across tasks.",
+        "readability_issues": 1,
+        "readability": [
+          "audio_script: a sentence has 33 words (keep sentences under 32)"
+        ],
+        "flesch": 30.0,
+        "words_per_sentence": 24.3
+      },
+      "final_status": "flagged",
+      "seconds": 88.39,
+      "attempt_seconds": [
+        28.08,
+        30.7,
+        28.32
+      ]
+    }
+  ]
+}

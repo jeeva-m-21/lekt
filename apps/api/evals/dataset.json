@@ -1,0 +1,102 @@
+[
+  {
+    "arxiv_id": "2612.07890",
+    "title": "CodeV: Taming Video Generation via Agentic Coding",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2612.07628",
+    "title": "PokéWorld: Training Video World Models for an Hours-Long Role-Playing Game",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2612.07395",
+    "title": "MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2612.07271",
+    "title": "MobileWorld-Safety: Benchmarking Safe and Compliant Mobile-Use Agents",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2612.06392",
+    "title": "VideoPkg: Bringing Code-as-Action to Small Video Agents",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2612.05783",
+    "title": "The True Teacher Is Data: Matching Diffusion Rollouts to Data Distributions",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2612.05000",
+    "title": "EasySwitch: Flexible Reference Switching for Long-Horizon Consistent Streaming Avatars",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2612.04464",
+    "title": "ORGWorld: Benchmarking AI Agents as Collaborative Coworkers in Realistic Company Environments",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2612.03822",
+    "title": "Inverse VFX: Recovering Executable Effect Trees from Text and Video",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2611.35062",
+    "title": "Toward Social World Models: Emergent Stories and Playable Cinematic Worlds",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2505.20003",
+    "title": "TabPFN: One Model to Rule Them All?",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2505.15516",
+    "title": "Explainable embeddings with Distance Explainer",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2505.14240",
+    "title": "Learning with Local Search MCMC Layers",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2412.13041",
+    "title": "Harnessing Event Sensory Data for Error Pattern Prediction in Vehicles: A Language Model Approach",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2411.15664",
+    "title": "Enabling Efficient Serverless Inference Serving for LLM (Large Language Model) in the Cloud",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2411.13711",
+    "title": "Almost Sure Convergence Rates and Concentration of Stochastic Approximation and Reinforcement Learning with Markovian Noise",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2410.23386",
+    "title": "STIED: A deep learning model for the SpatioTemporal detection of focal Interictal Epileptiform Discharges with MEG",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2409.03962",
+    "title": "Average Causal Effect Estimation in DAGs with Hidden Variables: Beyond Back-Door and Front-Door Criteria",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2409.02390",
+    "title": "Neural Dynamics Model of Visual Decision-Making: Learning from Human Experts",
+    "abstract": ""
+  },
+  {
+    "arxiv_id": "2409.00696",
+    "title": "Polyrating: A Cost-Effective and Bias-Aware Rating System for LLM Evaluation",
+    "abstract": ""
+  }
+]

@@ -1,0 +1,1048 @@
+{
+  "date": "2026-12-08",
+  "model": "accounts/fireworks/models/minimax-m3p1-flash",
+  "prompt": "v1",
+  "reasoning_effort": "low",
+  "summary": {
+    "papers": 20,
+    "evaluated": 19,
+    "no_full_text": 1,
+    "errors": 0,
+    "first_attempt": {
+      "schema_valid_rate": 0.8947368421052632,
+      "card_pass_rate": 0.5789473684210527,
+      "claim_faithfulness": 0.9702380952380952,
+      "checked_claims": 504,
+      "numbers": 284,
+      "unsupported_number_rate": 0.007042253521126761,
+      "readable_rate": 0.0,
+      "flesch": 19.570588235294117,
+      "words_per_sentence": 30.4
+    },
+    "with_gate": {
+      "schema_valid_rate": 1.0,
+      "card_pass_rate": 0.9473684210526315,
+      "claim_faithfulness": 0.9959919839679359,
+      "checked_claims": 499,
+      "numbers": 254,
+      "unsupported_number_rate": 0.0,
+      "readable_rate": 0.05263157894736842,
+      "flesch": 18.2,
+      "words_per_sentence": 26.63684210526316,
+      "verified_first_try": 11,
+      "repaired": 7,
+      "flagged": 1
+    },
+    "mean_attempts": 2.8947368421052633,
+    "latency_p50_s": 142.42,
+    "latency_p95_s": 192.03300000000002,
+    "sources": {
+      "arxiv_html": 19
+    }
+  },
+  "papers": [
+    {
+      "arxiv_id": "2612.07890",
+      "title": "CodeV: Taming Video Generation via Agentic Coding",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 33,
+        "ungrounded": 2,
+        "numbers": 20,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "CodeV turns instructions into executable code, then renders photorealistic video from proxies",
+        "readability_issues": 5,
+        "readability": [
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[0]: a sentence has 36 words (keep sentences under 32)",
+          "results[2]: a sentence has 35 words (keep sentences under 32)",
+          "audio_script: a sentence has 38 words (keep sentences under 32)",
+          "undefined acronyms: SOTA, VGIF, DMD — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 14.3,
+        "words_per_sentence": 26.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 28,
+        "ungrounded": 0,
+        "numbers": 15,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "CodeV writes executable code as a proxy, then renders photorealistic video from it",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: VGIF — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 8.7,
+        "words_per_sentence": 19.7
+      },
+      "final_status": "repaired",
+      "seconds": 140.91,
+      "attempt_seconds": [
+        42.3,
+        54.41,
+        41.19
+      ]
+    },
+    {
+      "arxiv_id": "2612.07628",
+      "title": "PokéWorld: Training Video World Models for an Hours-Long Role-Playing Game",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 48,
+        "ungrounded": 0,
+        "numbers": 35,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Partner recall 31%→91%, history score 1%→86% on hours-long Pokémon Emerald",
+        "readability_issues": 10,
+        "readability": [
+          "problem[0]: a sentence has 39 words (keep sentences under 32)",
+          "problem[2]: a sentence has 40 words (keep sentences under 32)",
+          "method[0]: a sentence has 52 words (keep sentences under 32)",
+          "method[1]: a sentence has 43 words (keep sentences under 32)",
+          "method[2]: a sentence has 35 words (keep sentences under 32)",
+          "method[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[0]: a sentence has 43 words (keep sentences under 32)",
+          "results[1]: a sentence has 39 words (keep sentences under 32)"
+        ],
+        "flesch": 30.3,
+        "words_per_sentence": 38.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 48,
+        "ungrounded": 0,
+        "numbers": 35,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Partner recall 31%→91%, history score 1%→86% on hours-long Pokémon Emerald",
+        "readability_issues": 10,
+        "readability": [
+          "problem[0]: a sentence has 39 words (keep sentences under 32)",
+          "problem[2]: a sentence has 40 words (keep sentences under 32)",
+          "method[0]: a sentence has 52 words (keep sentences under 32)",
+          "method[1]: a sentence has 43 words (keep sentences under 32)",
+          "method[2]: a sentence has 35 words (keep sentences under 32)",
+          "method[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[0]: a sentence has 43 words (keep sentences under 32)",
+          "results[1]: a sentence has 39 words (keep sentences under 32)"
+        ],
+        "flesch": 30.3,
+        "words_per_sentence": 38.5
+      },
+      "final_status": "verified",
+      "seconds": 164.39,
+      "attempt_seconds": [
+        45.46,
+        65.27,
+        50.83
+      ]
+    },
+    {
+      "arxiv_id": "2612.07395",
+      "title": "MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 43,
+        "ungrounded": 0,
+        "numbers": 30,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "MSA2: 4x smaller KV cache, 4.48x/8.00x MSA's FP8 sparse-attention TFLOP/s",
+        "readability_issues": 11,
+        "readability": [
+          "hook: write one full sentence (who/what + verb + why it matters), not fragments joined by ':' or ';'",
+          "problem[0]: a sentence has 35 words (keep sentences under 32)",
+          "problem[1]: a sentence has 34 words (keep sentences under 32)",
+          "problem[2]: a sentence has 39 words (keep sentences under 32)",
+          "method[0]: a sentence has 41 words (keep sentences under 32)",
+          "method[1]: a sentence has 42 words (keep sentences under 32)",
+          "method[2]: a sentence has 37 words (keep sentences under 32)",
+          "limitations[1]: a sentence has 33 words (keep sentences under 32)"
+        ],
+        "flesch": 13.0,
+        "words_per_sentence": 34.6
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 43,
+        "ungrounded": 0,
+        "numbers": 30,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "MSA2: 4x smaller KV cache, 4.48x/8.00x MSA's FP8 sparse-attention TFLOP/s",
+        "readability_issues": 11,
+        "readability": [
+          "hook: write one full sentence (who/what + verb + why it matters), not fragments joined by ':' or ';'",
+          "problem[0]: a sentence has 35 words (keep sentences under 32)",
+          "problem[1]: a sentence has 34 words (keep sentences under 32)",
+          "problem[2]: a sentence has 39 words (keep sentences under 32)",
+          "method[0]: a sentence has 41 words (keep sentences under 32)",
+          "method[1]: a sentence has 42 words (keep sentences under 32)",
+          "method[2]: a sentence has 37 words (keep sentences under 32)",
+          "limitations[1]: a sentence has 33 words (keep sentences under 32)"
+        ],
+        "flesch": 13.0,
+        "words_per_sentence": 34.6
+      },
+      "final_status": "verified",
+      "seconds": 167.35,
+      "attempt_seconds": [
+        49.0,
+        70.0,
+        44.37
+      ]
+    },
+    {
+      "arxiv_id": "2612.07271",
+      "title": "MobileWorld-Safety: Benchmarking Safe and Compliant Mobile-Use Agents",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 33,
+        "ungrounded": 2,
+        "numbers": 20,
+        "unsupported_numbers": 2,
+        "unsupported": [
+          "70%",
+          "16.6"
+        ],
+        "hook": "Best model hits 69.1% on 180-task mobile safety benchmark; guardrail lifts 27B agent 46.7%→63.3%",
+        "readability_issues": 5,
+        "readability": [
+          "hook: write one full sentence (who/what + verb + why it matters), not fragments joined by ':' or ';'",
+          "problem[1]: a sentence has 36 words (keep sentences under 32)",
+          "method[0]: a sentence has 39 words (keep sentences under 32)",
+          "method[1]: a sentence has 39 words (keep sentences under 32)",
+          "undefined acronyms: UI, GUI — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 18.7,
+        "words_per_sentence": 30.3
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 30,
+        "ungrounded": 0,
+        "numbers": 17,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Best mobile agent scores 69.1% on 180 tasks testing completion, safety, and autonomy.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: UI — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 20.5,
+        "words_per_sentence": 22.2
+      },
+      "final_status": "repaired",
+      "seconds": 142.7,
+      "attempt_seconds": [
+        47.16,
+        52.42,
+        42.76
+      ]
+    },
+    {
+      "arxiv_id": "2612.06392",
+      "title": "VideoPkg: Bringing Code-as-Action to Small Video Agents",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 2,
+      "first": {
+        "outcome": "grounded",
+        "checked": 23,
+        "ungrounded": 0,
+        "numbers": 10,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "VideoPkg helpers let a 2B video agent write reliable Python for clips and crops",
+        "readability_issues": 8,
+        "readability": [
+          "problem[0]: a sentence has 45 words (keep sentences under 32)",
+          "problem[2]: a sentence has 33 words (keep sentences under 32)",
+          "method[0]: a sentence has 47 words (keep sentences under 32)",
+          "method[2]: a sentence has 48 words (keep sentences under 32)",
+          "results[0]: a sentence has 33 words (keep sentences under 32)",
+          "results[1]: a sentence has 42 words (keep sentences under 32)",
+          "audio_script: a sentence has 35 words (keep sentences under 32)",
+          "undefined acronyms: VL — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 15.3,
+        "words_per_sentence": 35.7
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 23,
+        "ungrounded": 0,
+        "numbers": 10,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "VideoPkg helpers let a 2B video agent write reliable Python for clips and crops",
+        "readability_issues": 8,
+        "readability": [
+          "problem[0]: a sentence has 45 words (keep sentences under 32)",
+          "problem[2]: a sentence has 33 words (keep sentences under 32)",
+          "method[0]: a sentence has 47 words (keep sentences under 32)",
+          "method[2]: a sentence has 48 words (keep sentences under 32)",
+          "results[0]: a sentence has 33 words (keep sentences under 32)",
+          "results[1]: a sentence has 42 words (keep sentences under 32)",
+          "audio_script: a sentence has 35 words (keep sentences under 32)",
+          "undefined acronyms: VL — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 15.3,
+        "words_per_sentence": 35.7
+      },
+      "final_status": "verified",
+      "seconds": 89.95,
+      "attempt_seconds": [
+        47.7,
+        40.65
+      ]
+    },
+    {
+      "arxiv_id": "2612.05783",
+      "title": "The True Teacher Is Data: Matching Diffusion Rollouts to Data Distributions",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 21,
+        "ungrounded": 0,
+        "numbers": 8,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "DaRo supervises 8-step rollouts with noised target images, no teacher scores",
+        "readability_issues": 9,
+        "readability": [
+          "problem[0]: a sentence has 34 words (keep sentences under 32)",
+          "method[0]: a sentence has 38 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[0]: a sentence has 35 words (keep sentences under 32)",
+          "results[1]: a sentence has 33 words (keep sentences under 32)",
+          "limitations[1]: a sentence has 33 words (keep sentences under 32)",
+          "audio_script: a sentence has 37 words (keep sentences under 32)"
+        ],
+        "flesch": 14.9,
+        "words_per_sentence": 30.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 21,
+        "ungrounded": 0,
+        "numbers": 8,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "DaRo supervises 8-step rollouts with noised target images, no teacher scores",
+        "readability_issues": 9,
+        "readability": [
+          "problem[0]: a sentence has 34 words (keep sentences under 32)",
+          "method[0]: a sentence has 38 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[0]: a sentence has 35 words (keep sentences under 32)",
+          "results[1]: a sentence has 33 words (keep sentences under 32)",
+          "limitations[1]: a sentence has 33 words (keep sentences under 32)",
+          "audio_script: a sentence has 37 words (keep sentences under 32)"
+        ],
+        "flesch": 14.9,
+        "words_per_sentence": 30.5
+      },
+      "final_status": "verified",
+      "seconds": 165.9,
+      "attempt_seconds": [
+        50.98,
+        64.24,
+        49.63
+      ]
+    },
+    {
+      "arxiv_id": "2612.05000",
+      "title": "EasySwitch: Flexible Reference Switching for Long-Horizon Consistent Streaming Avatars",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 40,
+        "ungrounded": 0,
+        "numbers": 27,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Reference features persist by ID across chunks, so A→B→A revisits stay faithful",
+        "readability_issues": 4,
+        "readability": [
+          "method[0]: a sentence has 35 words (keep sentences under 32)",
+          "results[2]: a sentence has 58 words (keep sentences under 32)",
+          "audio_script: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: HOIVG, Ref2VA, NVIDIA, GB — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 7.2,
+        "words_per_sentence": 30.8
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 40,
+        "ungrounded": 0,
+        "numbers": 27,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Reference features persist by ID across chunks, so A→B→A revisits stay faithful",
+        "readability_issues": 4,
+        "readability": [
+          "method[0]: a sentence has 35 words (keep sentences under 32)",
+          "results[2]: a sentence has 58 words (keep sentences under 32)",
+          "audio_script: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: HOIVG, Ref2VA, NVIDIA, GB — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 7.2,
+        "words_per_sentence": 30.8
+      },
+      "final_status": "verified",
+      "seconds": 135.8,
+      "attempt_seconds": [
+        40.73,
+        53.66,
+        40.78
+      ]
+    },
+    {
+      "arxiv_id": "2612.04464",
+      "title": "ORGWorld: Benchmarking AI Agents as Collaborative Coworkers in Realistic Company Environments",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 46,
+        "ungrounded": 0,
+        "numbers": 33,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Best agent clears 69.6% of full workdays; 17 of 56 remain unsolved",
+        "readability_issues": 5,
+        "readability": [
+          "hook: write one full sentence (who/what + verb + why it matters), not fragments joined by ':' or ';'",
+          "results[0]: a sentence has 38 words (keep sentences under 32)",
+          "results[2]: a sentence has 38 words (keep sentences under 32)",
+          "limitations[2]: a sentence has 33 words (keep sentences under 32)",
+          "undefined acronyms: SOP, PROBE, GPT — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 26.8,
+        "words_per_sentence": 31.2
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 46,
+        "ungrounded": 0,
+        "numbers": 33,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Best agent clears 69.6% of full workdays; 17 of 56 remain unsolved",
+        "readability_issues": 5,
+        "readability": [
+          "hook: write one full sentence (who/what + verb + why it matters), not fragments joined by ':' or ';'",
+          "results[0]: a sentence has 38 words (keep sentences under 32)",
+          "results[2]: a sentence has 38 words (keep sentences under 32)",
+          "limitations[2]: a sentence has 33 words (keep sentences under 32)",
+          "undefined acronyms: SOP, PROBE, GPT — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 26.8,
+        "words_per_sentence": 31.2
+      },
+      "final_status": "verified",
+      "seconds": 129.63,
+      "attempt_seconds": [
+        35.95,
+        47.46,
+        42.35
+      ]
+    },
+    {
+      "arxiv_id": "2612.03822",
+      "title": "Inverse VFX: Recovering Executable Effect Trees from Text and Video",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 19,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 25,
+        "ungrounded": 0,
+        "numbers": 12,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "LLM writes executable effect trees for UE/Unity/Godot, not pixels",
+        "readability_issues": 6,
+        "readability": [
+          "problem[2]: a sentence has 33 words (keep sentences under 32)",
+          "method[0]: a sentence has 39 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[2]: a sentence has 42 words (keep sentences under 32)",
+          "audio_script: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: UE, SpeLL, GLM, VFX — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 25.6,
+        "words_per_sentence": 30.4
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 25,
+        "ungrounded": 0,
+        "numbers": 12,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "LLM writes executable effect trees for UE/Unity/Godot, not pixels",
+        "readability_issues": 6,
+        "readability": [
+          "problem[2]: a sentence has 33 words (keep sentences under 32)",
+          "method[0]: a sentence has 39 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[2]: a sentence has 42 words (keep sentences under 32)",
+          "audio_script: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: UE, SpeLL, GLM, VFX — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 25.6,
+        "words_per_sentence": 30.4
+      },
+      "final_status": "verified",
+      "seconds": 196.92,
+      "attempt_seconds": [
+        62.53,
+        59.66,
+        73.66
+      ]
+    },
+    {
+      "arxiv_id": "2611.35062",
+      "title": "Toward Social World Models: Emergent Stories and Playable Cinematic Worlds",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 9,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Zoooo-WM links persistent social simulation to cinematic video with traceable user intervention",
+        "readability_issues": 2,
+        "readability": [
+          "results[0]: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: WM — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 6.2,
+        "words_per_sentence": 25.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Zoooo-WM links persistent social simulation to cinematic video with traceable user intervention",
+        "readability_issues": 2,
+        "readability": [
+          "results[0]: a sentence has 34 words (keep sentences under 32)",
+          "undefined acronyms: WM — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 6.2,
+        "words_per_sentence": 25.5
+      },
+      "final_status": "verified",
+      "seconds": 138.71,
+      "attempt_seconds": [
+        44.72,
+        57.82,
+        35.95
+      ]
+    },
+    {
+      "arxiv_id": "2505.20003",
+      "title": "TabPFN: One Model to Rule Them All?",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 11,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "TabPFN beats specialized methods on SSL, covariate shift, and CATE estimation",
+        "readability_issues": 8,
+        "readability": [
+          "problem[2]: a sentence has 42 words (keep sentences under 32)",
+          "problem[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[0]: a sentence has 51 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[1]: a sentence has 35 words (keep sentences under 32)",
+          "method[2]: a sentence has 35 words (keep sentences under 32)",
+          "limitations[0]: a sentence has 33 words (keep sentences under 32)",
+          "undefined acronyms: TabPFN, SSL, CATE, LASSO — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 12.3,
+        "words_per_sentence": 28.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "TabPFN beats specialized methods on SSL, covariate shift, and CATE estimation",
+        "readability_issues": 8,
+        "readability": [
+          "problem[2]: a sentence has 42 words (keep sentences under 32)",
+          "problem[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[0]: a sentence has 51 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[1]: a sentence has 35 words (keep sentences under 32)",
+          "method[2]: a sentence has 35 words (keep sentences under 32)",
+          "limitations[0]: a sentence has 33 words (keep sentences under 32)",
+          "undefined acronyms: TabPFN, SSL, CATE, LASSO — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 12.3,
+        "words_per_sentence": 28.5
+      },
+      "final_status": "verified",
+      "seconds": 191.49,
+      "attempt_seconds": [
+        66.67,
+        83.57,
+        40.37
+      ]
+    },
+    {
+      "arxiv_id": "2505.15516",
+      "title": "Explainable embeddings with Distance Explainer",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 2,
+      "first": {
+        "outcome": "grounded",
+        "checked": 15,
+        "ungrounded": 0,
+        "numbers": 2,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "RISE-style saliency now explains distances between embedded points, not just class scores",
+        "readability_issues": 5,
+        "readability": [
+          "problem[0]: a sentence has 34 words (keep sentences under 32)",
+          "method[0]: a sentence has 34 words (keep sentences under 32)",
+          "method[1]: a sentence has 42 words (keep sentences under 32)",
+          "audio_script: a sentence has 37 words (keep sentences under 32)",
+          "undefined acronyms: RISE, LoDF, HiDF, MPRT, CLIP, DIANNA, ViT — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 15.5,
+        "words_per_sentence": 26.6
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 15,
+        "ungrounded": 0,
+        "numbers": 2,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "RISE-style saliency now explains distances between embedded points, not just class scores",
+        "readability_issues": 5,
+        "readability": [
+          "problem[0]: a sentence has 34 words (keep sentences under 32)",
+          "method[0]: a sentence has 34 words (keep sentences under 32)",
+          "method[1]: a sentence has 42 words (keep sentences under 32)",
+          "audio_script: a sentence has 37 words (keep sentences under 32)",
+          "undefined acronyms: RISE, LoDF, HiDF, MPRT, CLIP, DIANNA, ViT — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 15.5,
+        "words_per_sentence": 26.6
+      },
+      "final_status": "verified",
+      "seconds": 92.33,
+      "attempt_seconds": [
+        48.18,
+        43.94
+      ]
+    },
+    {
+      "arxiv_id": "2505.14240",
+      "title": "Learning with Local Search MCMC Layers",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 6,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 13,
+        "ungrounded": 1,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Local-search moves become MCMC proposals, giving differentiable layers without exact solvers",
+        "readability_issues": 11,
+        "readability": [
+          "problem[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[0]: a sentence has 46 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[1]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[2]: a sentence has 57 words (keep sentences under 32)",
+          "method[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[0]: a sentence has 41 words (keep sentences under 32)",
+          "results[1]: a sentence has 39 words (keep sentences under 32)"
+        ],
+        "flesch": 18.2,
+        "words_per_sentence": 27.7
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 13,
+        "ungrounded": 0,
+        "numbers": 1,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Local search moves become MCMC proposals, giving differentiable layers without exact solvers",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: MCMC, NP, EURO, NeurIPS — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 17.4,
+        "words_per_sentence": 12.8
+      },
+      "final_status": "repaired",
+      "seconds": 140.71,
+      "attempt_seconds": [
+        46.46,
+        52.54,
+        38.72
+      ]
+    },
+    {
+      "arxiv_id": "2412.13041",
+      "title": "Harnessing Event Sensory Data for Error Pattern Prediction in Vehicles: A Language Model Approach",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 31,
+        "ungrounded": 2,
+        "numbers": 18,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "80% F1 on error-pattern prediction from half the DTCs; failure-time MAE 58.4±13.2 h",
+        "readability_issues": 11,
+        "readability": [
+          "hook: write one full sentence (who/what + verb + why it matters), not fragments joined by ':' or ';'",
+          "problem[1]: a sentence has 33 words (keep sentences under 32)",
+          "method[0]: a sentence has 38 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[1]: a sentence has 34 words (keep sentences under 32)",
+          "method[2]: a sentence has 42 words (keep sentences under 32)",
+          "method[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[2]: a sentence has 33 words (keep sentences under 32)"
+        ],
+        "flesch": 24.5,
+        "words_per_sentence": 33.3
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 26,
+        "ungrounded": 0,
+        "numbers": 13,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Transformers predict vehicle error patterns from DTC sequences, reaching 80 % F1 with half the codes.",
+        "readability_issues": 1,
+        "readability": [
+          "undefined acronyms: DTC, MAPE, DTCs — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 34.5,
+        "words_per_sentence": 16.8
+      },
+      "final_status": "repaired",
+      "seconds": 150.1,
+      "attempt_seconds": [
+        43.95,
+        46.54,
+        59.19
+      ]
+    },
+    {
+      "arxiv_id": "2411.15664",
+      "title": "Enabling Efficient Serverless Inference Serving for LLM (Large Language Model) in the Cloud",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "grounded",
+        "checked": 37,
+        "ungrounded": 0,
+        "numbers": 24,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "ServerlessLLM loads LLM checkpoints from idle GPU-server storage to cut cold starts",
+        "readability_issues": 4,
+        "readability": [
+          "method[1]: a sentence has 37 words (keep sentences under 32)",
+          "results[2]: a sentence has 33 words (keep sentences under 32)",
+          "audio_script: a sentence has 38 words (keep sentences under 32)",
+          "undefined acronyms: GB, LLaMA, SSD, PCIe, TB, NVMe, SATA, RAID0 — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 34.1,
+        "words_per_sentence": 27.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 37,
+        "ungrounded": 0,
+        "numbers": 24,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "ServerlessLLM loads LLM checkpoints from idle GPU-server storage to cut cold starts",
+        "readability_issues": 4,
+        "readability": [
+          "method[1]: a sentence has 37 words (keep sentences under 32)",
+          "results[2]: a sentence has 33 words (keep sentences under 32)",
+          "audio_script: a sentence has 38 words (keep sentences under 32)",
+          "undefined acronyms: GB, LLaMA, SSD, PCIe, TB, NVMe, SATA, RAID0 — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 34.1,
+        "words_per_sentence": 27.5
+      },
+      "final_status": "verified",
+      "seconds": 159.0,
+      "attempt_seconds": [
+        38.29,
+        65.73,
+        54.87
+      ]
+    },
+    {
+      "arxiv_id": "2411.13711",
+      "title": "Almost Sure Convergence Rates and Concentration of Stochastic Approximation and Reinforcement Learning with Markovian Noise",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 7,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 49,
+        "ungrounded": 2,
+        "numbers": 36,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "First a.s. rate + sub-Weibull maximal concentration for contractive SA with Markovian noise",
+        "readability_issues": 10,
+        "readability": [
+          "problem[1]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[0]: a sentence has 36 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[1]: a sentence has 48 words (keep sentences under 32)",
+          "method[1]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[2]: a sentence has 37 words (keep sentences under 32)",
+          "method[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[1]: a sentence has 41 words (keep sentences under 32)"
+        ],
+        "flesch": 39.2,
+        "words_per_sentence": 26.5
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 20,
+        "ungrounded": 0,
+        "numbers": 7,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "First almost sure rate and sub-Weibull maximal concentration for contractive SA with Markovian noise",
+        "readability_issues": 2,
+        "readability": [
+          "audio_script: a sentence has 40 words (keep sentences under 32)",
+          "undefined acronyms: SA, ODE, TD, MDP — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": 36.3,
+        "words_per_sentence": 18.9
+      },
+      "final_status": "repaired",
+      "seconds": 142.42,
+      "attempt_seconds": [
+        37.55,
+        55.49,
+        48.33
+      ]
+    },
+    {
+      "arxiv_id": "2410.23386",
+      "status": "no_full_text"
+    },
+    {
+      "arxiv_id": "2409.03962",
+      "title": "Average Causal Effect Estimation in DAGs with Hidden Variables: Beyond Back-Door and Front-Door Criteria",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 3,
+      "first": {
+        "outcome": "response_error",
+        "checked": 0,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "error": "answer was cut off at the output limit"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 25,
+        "ungrounded": 0,
+        "numbers": 12,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "One-step and TMLE estimators for ACE in hidden-variable DAGs skip mediator density estimation",
+        "readability_issues": 9,
+        "readability": [
+          "problem[2]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[0]: a sentence has 33 words (keep sentences under 32)",
+          "method[1]: a sentence has 40 words (keep sentences under 32)",
+          "method[1]: contains math notation; describe it in words (keep equations for the reader view)",
+          "results[0]: a sentence has 48 words (keep sentences under 32)",
+          "results[2]: a sentence has 37 words (keep sentences under 32)",
+          "limitations[0]: a sentence has 43 words (keep sentences under 32)",
+          "limitations[1]: contains math notation; describe it in words (keep equations for the reader view)"
+        ],
+        "flesch": 1.1,
+        "words_per_sentence": 31.2
+      },
+      "final_status": "repaired",
+      "seconds": 165.41,
+      "attempt_seconds": [
+        71.54,
+        34.37,
+        56.01
+      ]
+    },
+    {
+      "arxiv_id": "2409.02390",
+      "title": "Neural Dynamics Model of Visual Decision-Making: Learning from Human Experts",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 5,
+      "attempts": 3,
+      "first": {
+        "outcome": "schema_error",
+        "checked": 0,
+        "ungrounded": 0,
+        "numbers": 0,
+        "unsupported_numbers": 0,
+        "error": "1 validation error for OverlayPayload\nlimitations_bullets.2.evidence.quote\n  String should have at least 8 characters [type=string_too_short, input_value='', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/string_too_short"
+      },
+      "final": {
+        "outcome": "grounded",
+        "checked": 17,
+        "ungrounded": 0,
+        "numbers": 4,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Dorsal-pathway neural dynamics model matches CNN accuracy with fewer parameters",
+        "readability_issues": 6,
+        "readability": [
+          "problem[0]: a sentence has 35 words (keep sentences under 32)",
+          "problem[1]: a sentence has 36 words (keep sentences under 32)",
+          "problem[2]: a sentence has 35 words (keep sentences under 32)",
+          "method[0]: a sentence has 35 words (keep sentences under 32)",
+          "audio_script: a sentence has 36 words (keep sentences under 32)",
+          "undefined acronyms: LGN, MT, LIP, NMDA, MRI, RDK — spell each out on first use, e.g. 'key-value (KV) cache'"
+        ],
+        "flesch": -8.3,
+        "words_per_sentence": 32.0
+      },
+      "final_status": "repaired",
+      "seconds": 121.12,
+      "attempt_seconds": [
+        36.45,
+        36.13,
+        47.99
+      ]
+    },
+    {
+      "arxiv_id": "2409.00696",
+      "title": "Polyrating: A Cost-Effective and Bias-Aware Rating System for LLM Evaluation",
+      "status": "ok",
+      "source": "arxiv_html",
+      "sections": 8,
+      "attempts": 3,
+      "first": {
+        "outcome": "ungrounded",
+        "checked": 21,
+        "ungrounded": 6,
+        "numbers": 8,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Polyrating: multivariate MAP ratings cut new-task eval cost up to 77% and quantify judge biases",
+        "readability_issues": 11,
+        "readability": [
+          "hook: write one full sentence (who/what + verb + why it matters), not fragments joined by ':' or ';'",
+          "problem[0]: a sentence has 39 words (keep sentences under 32)",
+          "problem[2]: a sentence has 35 words (keep sentences under 32)",
+          "method[0]: a sentence has 52 words (keep sentences under 32)",
+          "method[0]: contains math notation; describe it in words (keep equations for the reader view)",
+          "method[2]: a sentence has 33 words (keep sentences under 32)",
+          "results[0]: a sentence has 35 words (keep sentences under 32)",
+          "results[2]: a sentence has 33 words (keep sentences under 32)"
+        ],
+        "flesch": 16.6,
+        "words_per_sentence": 32.7
+      },
+      "final": {
+        "outcome": "ungrounded",
+        "checked": 16,
+        "ungrounded": 2,
+        "numbers": 4,
+        "unsupported_numbers": 0,
+        "unsupported": [],
+        "hook": "Polyrating fits one multivariate rating model that quantifies judge bias and reuses existing scores.",
+        "readability_issues": 0,
+        "readability": [],
+        "flesch": 34.4,
+        "words_per_sentence": 12.7
+      },
+      "final_status": "flagged",
+      "seconds": 117.82,
+      "attempt_seconds": [
+        37.44,
+        39.18,
+        39.38
+      ]
+    }
+  ]
+}
