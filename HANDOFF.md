@@ -101,32 +101,19 @@ from a fresh IP (or the Actions runner) to measure the effect with categories pr
 4. Later: Redis pub/sub for `sync_bus`, CDN cache headers, audio to object storage, Postgres job
    queue for the card pipeline, Android Google sign-in.
 
-## IN PROGRESS: focus streams + sources + sort + infinite scroll (owner's request, 2026-12-09)
+## DONE: focus streams + sources + sort + infinite scroll (2026-12-09)
 
-Owner wants: no arXiv-category topics in the UI. Users create **streams** (title + description);
-each stream's feed is curated by similarity to that text; filter by **source** (arxiv /
-huggingface / hackernews) via chips; a **sort** dropdown; **infinite scroll**; clean toolbar.
-
-Bug the owner reported, root-caused (not fixed yet): sidebar "Language & LLMs" shows 14 but the
-list is empty. The count comes from `/v1/stats` (whole DB), but `fetchFeed()`
-(`apps/web/src/lib/api.ts`) sends no `categories`/`cursor`, gets one page of 15 ranked papers,
-and `FeedList.tsx` filters those client-side; topic changes don't refetch (effect deps) and the
-page is sessionStorage-cached. Prod `GET /v1/feed?categories=cs.CL` returns all 14.
-
-Plan (nothing written yet):
-1. API `GET /v1/streams/{all|<feed_query_id>}/papers?sources=&sort=relevance|newest|trending|cited&cursor=&limit=`
-   → `{items, next_cursor, total}` (count and list from the same query). Pure helpers in
-   `app/services/stream_feed.py` (source filter, sort, page) tested with fixture items
-   (`mock_cards.json` papers have no sources/upvotes; build test items with `model_copy`).
-   SQL path: `Paper.sources.overlap(...)`, stream = pgvector cosine to `FeedQuery.query_embedding`
-   (+ optional reranker on the top ~100, cached in Redis), stable tie-break on id.
-2. `PATCH`/`DELETE /v1/queries/{id}` (only GET/POST exist).
-3. Web: toolbar (stream name · source chips · sort), source badges on cards, infinite scroll
-   (IntersectionObserver, skeletons, end marker); remove hard-coded `FOCUS_TOPICS` in `Sidebar.tsx`
-   (also `cs.AR` "Systems & Hardware" is never harvested → always 0). Verify with Playwright.
-4. Mobile, same API.
-Open questions for the owner: streams per signed-in user (assumed: yes, anonymous = shared dev
-user); commit the earlier uncommitted work first?
-Data facts: only carded papers are in feeds and get embeddings (local 44 cards / 1,346 papers,
-24 embedded; prod 82 papers). `embed_text` silently falls back to a hash embedding on error —
-check/backfill before trusting similarity. Session factory is `app.database.async_session_factory`.
+1. Shared schemas: `PaperSourceSchema`, `StreamSortSchema`, `StreamFeedResponseSchema`,
+   `FeedQueryUpdateSchema` in `packages/shared/src/schemas.ts`.
+2. API: `app/services/stream_feed.py`, `GET /v1/streams/{all|<feed_query_id>}/papers`
+   (`sources`, `sort`, `q`, `cursor`, `limit` → `{items, next_cursor, total}` from the same SQL
+   query; pgvector cosine ranking for streams), `PATCH`/`DELETE /v1/queries/{id}`, and fallback
+   warning logging + `prompt_template` support in `embed_text()`.
+3. Web: removed `FOCUS_TOPICS` (`cs.AR`), added Streams sidebar CRUD + toolbar (`All Papers` /
+   stream title, exact total count, source chips, sort dropdown) + source/upvote badges on
+   `PaperCard` + `IntersectionObserver` infinite scroll. Verified with Playwright against local
+   Postgres + `:8001` API.
+4. Mobile: updated `feedData.ts`, `topics.ts`, and `app/(tabs)/feed.tsx` to use
+   `/v1/streams/{id}/papers`, user streams, source chips, and sort modes.
+5. Remaining data follow-up: 20 of 44 local carded papers still have `embedding IS NULL` (run a
+   one-off backfill with Fireworks embeddings when ready to upgrade those local rows).
