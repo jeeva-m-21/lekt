@@ -17,6 +17,7 @@ from app.schemas import (
     PaperMeta,
     ResultsLayer,
 )
+from app.services.card_quality import card_quality_issues
 from app.services.grounding_verifier import extract_numeric_tokens, verify_card
 from app.services.section_extractor import select_hero_figure
 
@@ -106,12 +107,13 @@ _LIMIT_RE = re.compile(
 )
 _METRIC_RE = re.compile(r"\d+(?:\.\d+)?\s?(?:x|×|%)")
 _JUNK_RE = re.compile(r"https?://|@\w+\.|\b(university|institute|corresponding author)\b", re.IGNORECASE)
+_HEADING_START_RE = re.compile(r"^\s*(\d+(\.\d+)*|[IVX]+\.)\s+[A-Z]")
 _LAYER_LEADS = {"problem": "Problem", "method": "Approach", "results": "Finding", "limitations": "Caveat"}
 
 
 def _usable(sentence: str) -> bool:
     words = sentence.split()
-    return 5 <= len(words) <= 70 and not _JUNK_RE.search(sentence)
+    return 5 <= len(words) <= 70 and not _JUNK_RE.search(sentence) and not _HEADING_START_RE.match(sentence)
 
 
 def classify_abstract(abstract: str) -> dict[str, list[str]]:
@@ -131,20 +133,52 @@ def classify_abstract(abstract: str) -> dict[str, list[str]]:
     return parts
 
 
+_HEADING_LAYERS = (
+    ("limitations", ("limitation", "discussion", "conclusion", "future work", "broader impact")),
+    ("results", ("result", "experiment", "evaluation", "benchmark", "ablation", "analysis")),
+    ("method", ("method", "approach", "architecture", "model", "design", "framework", "algorithm")),
+    ("problem", ("intro", "background", "motivation", "problem", "related")),
+)
+
+
+def classify_sections(sections: list[dict[str, str]]) -> dict[str, list[str]]:
+    """PMRC sentences from full-paper sections: the heading decides the layer when it says
+    something ("4 Experiments" → results); otherwise the abstract heuristic is used."""
+    parts: dict[str, list[str]] = {k: [] for k in _LAYER_LEADS}
+    seen: set[str] = set()
+    for sec in sections:
+        heading = str(sec.get("heading") or sec.get("id") or "").lower()
+        layer = next((name for name, keys in _HEADING_LAYERS if any(k in heading for k in keys)), None)
+        text = str(sec.get("text") or "")
+        if layer is None:
+            found = classify_abstract(text)
+        else:
+            found = {layer: [s for s in _split_sentences(text) if _usable(s)]}
+        for name, sents in found.items():
+            for sent in sents:
+                if sent not in seen:
+                    seen.add(sent)
+                    parts[name].append(sent)
+    return parts
+
+
 def _abstract_card(
-    paper_id: UUID, title: str, abstract: str, figures: list[dict[str, Any]]
+    paper_id: UUID, title: str, abstract: str, figures: list[dict[str, Any]],
+    parts: dict[str, list[str]] | None = None,
 ) -> PaperCardContent | None:
-    """Extractive card from the arXiv abstract: clean text, each sentence used once."""
-    parts = classify_abstract(abstract)
+    """Extractive card from the arXiv abstract (or pre-classified section sentences): clean text,
+    each sentence used once."""
+    parts = parts if parts is not None else classify_abstract(abstract)
     if sum(len(v) for v in parts.values()) < 2:
         return None
 
+    hook_text = (parts["method"] or parts["results"] or parts["problem"])[0]
+
     def layer(name: str, cap: int = 2) -> tuple[list[LayerBullet], list[CitationSpan]]:
-        sents = parts[name][:cap]
+        sents = [s for s in parts[name] if s != hook_text][:cap]  # the hook is shown once, on top
         bullets = [LayerBullet(lead=_LAYER_LEADS[name], text=s, chips=[]) for s in sents]
         return bullets, [CitationSpan(section="abstract", quote=s) for s in sents]
 
-    hook_text = (parts["method"] or parts["results"] or parts["problem"])[0]
     metric_src = " ".join(parts["results"] + [hook_text])
     metric = _METRIC_RE.search(metric_src)
     tokens = extract_numeric_tokens(metric_src)
@@ -319,25 +353,46 @@ async def generate_paper_card(
     )
 
     def fallback() -> PaperCardContent:
-        # The clean arXiv abstract beats extracted section text (PDF fallbacks start with the
-        # title, authors, affiliations and figure labels).
+        """Best non-LLM card that passes the quality gate (card_quality.py). Order: the clean arXiv
+        abstract; clean sentences salvaged from the section text (PDF/HTML extraction starts with the
+        title, authors, affiliations, figure labels and numbered headings); the old section-picker."""
+        candidates: list[PaperCardContent] = []
         if abstract:
             card = _abstract_card(paper_id, title, str(abstract), figures)
             if card is not None:
                 if not any((s.get("id") or "").lower() == "abstract" for s in working_sections):
                     working_sections.insert(0, {"id": "abstract", "heading": "Abstract", "text": str(abstract)})
-                return card
-        return _deterministic_card(paper_id, title, working_sections, figures)
+                candidates.append(card)
+        if not candidates:
+            # salvage clean sentences across all sections (in paper order), cite each one's section
+            card = _abstract_card(paper_id, title, "", figures, parts=classify_sections(working_sections))
+            if card is not None:
+                for cit in [card.hook.citations, card.problem.citations, card.method.citations,
+                            card.results.citations, card.limitations.citations]:
+                    for c in cit:
+                        c.section = next(
+                            (sec.get("id") or sec.get("heading") or "abstract"
+                             for sec in working_sections if c.quote in str(sec.get("text") or "")),
+                            "abstract",
+                        )
+                candidates.append(card)
+            candidates.append(_deterministic_card(paper_id, title, working_sections, figures))
+        best = min(candidates, key=lambda c: len(card_quality_issues(c.model_dump())))
+        best.verification_status = "summary"
+        return best
 
-    if llm_client is None:
-        card = fallback()
-    else:
+    card: PaperCardContent | None = None
+    if llm_client is not None:
         try:
             card = await _call_llm_client(
                 llm_client, paper_id, title, working_sections, figures
             )
         except Exception:
-            card = fallback()
+            card = None
+        if card is not None and card_quality_issues(card.model_dump()):
+            card = None  # an LLM card that isn't a card (echoed front matter, fragments) is worse than a summary
+    if card is None:
+        return fallback()
 
     verification = verify_card(
         card,

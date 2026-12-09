@@ -214,7 +214,7 @@ class PaperCard(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "verification_status IN ('verified', 'repaired', 'abstract_only_fallback')",
+            "verification_status IN ('verified', 'repaired', 'abstract_only_fallback', 'summary')",
             name="ck_paper_cards_verification_status",
         ),
     )

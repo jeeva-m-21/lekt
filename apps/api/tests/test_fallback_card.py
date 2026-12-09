@@ -50,10 +50,9 @@ async def test_fallback_card_prefers_the_abstract_over_pdf_front_matter() -> Non
     assert not any("Xunhao" in t or "University" in t or "WIDE VIEW" in t for t in texts)
     assert card.hook.text.startswith("We present MSA2")  # what changed
     assert card.results.bullets[0].text.startswith("On 128K-token contexts")
-    bullet_texts = texts[1:]
-    assert len(bullet_texts) == len(set(bullet_texts))  # no sentence repeated across layers
+    assert len(texts) == len(set(texts))  # no sentence repeated, not even the hook
     assert card.hook.highlight_metric == "3.1x"
-    assert card.verification_status == "verified"  # every quote is verbatim abstract text
+    assert card.verification_status == "summary"  # extractive, no LLM: never labelled "verified"
 
 
 async def test_fallback_card_leads_are_layer_labels_not_sentence_fragments() -> None:
@@ -62,7 +61,10 @@ async def test_fallback_card_leads_are_layer_labels_not_sentence_fragments() -> 
         sections=[], figures=[], llm_client=None,
     )
     assert card.problem.bullets[0].lead == "Problem"
-    assert card.method.bullets[0].lead == "Approach"
+    assert card.results.bullets[0].lead == "Finding"
+    assert card.limitations.bullets[0].lead == "Caveat"
+    # the only method sentence is the hook, so it isn't repeated as an "Approach" bullet
+    assert card.hook.text.startswith("We present") and card.method.bullets == []
 
 
 def test_short_abstract_still_fills_every_layer_without_repeats() -> None:
@@ -95,3 +97,49 @@ async def test_basic_card_llm_call_caps_reasoning(monkeypatch) -> None:
         pass  # response parsing is not under test here
     assert seen["payload"]["reasoning_effort"] == cg.settings.fireworks_reasoning_effort
     assert seen["read_timeout"] == cg.settings.fireworks_timeout_seconds
+
+
+# --- quality gate (2026-12-09: 28/82 prod cards were raw PDF text labelled "verified") ---------
+from app.services.card_quality import card_quality_issues  # noqa: E402
+
+
+async def test_non_llm_cards_are_labelled_summary_not_verified() -> None:
+    card = await generate_paper_card({"id": str(uuid4()), "title": "MSA2", "abstract": ABSTRACT}, [], [], None)
+    assert card.verification_status == "summary"
+    assert card_quality_issues(card.model_dump()) == []
+
+
+async def test_without_an_abstract_the_card_is_still_clean() -> None:
+    body = {
+        "id": "s2", "heading": "Method",
+        "text": "5.1 Experimental Setup Implementation Details. We train a sparse attention kernel on "
+                "long documents with block-level selection. The kernel reduces memory traffic by "
+                "grouping queries that share key blocks. On 128K-token contexts it runs three times "
+                "faster than dense attention.",
+    }
+    card = await generate_paper_card(
+        {"id": str(uuid4()), "title": "Hardware-aware sparse attention for long contexts"},
+        [PDF_FRONT_MATTER, body], [], None,
+    )
+    assert card_quality_issues(card.model_dump()) == [], card.model_dump()["hook"]
+    assert card.verification_status == "summary"
+
+
+async def test_an_llm_card_that_fails_the_gate_is_replaced() -> None:
+    class JunkLLM:
+        async def generate_card(self, payload):  # noqa: ANN001
+            raise AssertionError("not used")
+
+    import app.services.card_generator as cg
+
+    async def junk(*a, **k):  # the LLM echoed the PDF front matter
+        return cg._deterministic_card(uuid4(), "MSA2", [PDF_FRONT_MATTER] * 4, [])
+
+    orig = cg._call_llm_client
+    cg._call_llm_client = junk
+    try:
+        card = await generate_paper_card({"id": str(uuid4()), "title": "MSA2", "abstract": ABSTRACT}, [], [], JunkLLM())
+    finally:
+        cg._call_llm_client = orig
+    assert card_quality_issues(card.model_dump()) == []
+    assert card.verification_status == "summary"

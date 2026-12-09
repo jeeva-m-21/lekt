@@ -76,7 +76,7 @@ class PaperCardContent(BaseModel):
     audio_script: str
     audio_url: str | None = None
     audio_duration_sec: int = Field(default=58, gt=0)
-    verification_status: Literal["verified", "repaired", "abstract_only_fallback"]
+    verification_status: Literal["verified", "repaired", "abstract_only_fallback", "summary"]
     full_document: dict | None = None
 
 

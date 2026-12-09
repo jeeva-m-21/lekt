@@ -178,7 +178,7 @@ async def test_generate_paper_card_offline_flow() -> None:
         llm_client=None,
     )
     assert card.paper_id == paper_id
-    assert card.verification_status == "verified"
+    assert card.verification_status == "summary"  # no LLM → extractive summary, never "verified"
     assert card.key_figure_url == "https://ar5iv.labs.arxiv.org/html/2407.08608/assets/arch.png"
     assert len(card.problem.bullets) >= 1
     assert len(card.results.citations) >= 1
@@ -193,7 +193,8 @@ async def test_generate_paper_card_offline_flow() -> None:
         figures=[],
         llm_client=None,
     )
-    assert abstract_card.verification_status == "abstract_only_fallback"
+    # no LLM ran, so nothing was "flagged" (= LLM card failed grounding): it's an extractive summary
+    assert abstract_card.verification_status == "summary"
     assert abstract_card.key_figure_url is None
 
 
