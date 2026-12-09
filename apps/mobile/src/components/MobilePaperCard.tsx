@@ -20,7 +20,7 @@ import {
   Play,
   WifiOff,
 } from "lucide-react-native";
-import type { FeedItem } from "@lekt/shared";
+import { cardStatusLabel, type FeedItem } from "@lekt/shared";
 import { useAudioPlayer } from "../lib/audioPlayer";
 import { formatInlineMath } from "../lib/mathText";
 import { useLektTheme } from "../lib/theme";
@@ -82,6 +82,7 @@ export function MobilePaperCard({
   const venueOrCat = paper.venue ?? paper.categories[0] ?? "arXiv";
   const year = paper.published_at.slice(0, 4);
   const primaryMetric = card.hook.highlight_metric ?? card.impact_badge;
+  const status = cardStatusLabel(card.verification_status);
 
   const layerContent = card[activeLayer];
   const bullets = layerContent.bullets.slice(0, 3);
@@ -151,6 +152,23 @@ export function MobilePaperCard({
       {/* 3. Clean 1-2 Sentence Hook */}
       <Text style={[styles.hookText, { color: colors.textSecondary }]}>
         {formatInlineMath(card.hook.text)}
+      </Text>
+      <Text
+        style={[
+          styles.statusText,
+          {
+            color:
+              status.tone === "pass"
+                ? colors.semanticPass
+                : status.tone === "warn"
+                  ? colors.semanticWarn
+                  : colors.textMuted,
+          },
+        ]}
+        accessibilityHint={status.detail}
+      >
+        {status.tone === "pass" ? "✓ " : status.tone === "warn" ? "⚠ " : ""}
+        {status.label}
       </Text>
 
       {/* 4. Progressive Disclosure: PMRC Breakdown */}
@@ -557,6 +575,12 @@ const styles = StyleSheet.create({
     fontFamily: "PlusJakartaSans_400Regular",
     fontSize: 14.5,
     lineHeight: 21.5,
+    marginBottom: 14,
+  },
+  statusText: {
+    fontFamily: "PlusJakartaSans_400Regular",
+    fontSize: 11.5,
+    marginTop: -8,
     marginBottom: 14,
   },
   pmrcContainer: {
