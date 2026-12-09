@@ -31,6 +31,23 @@ the full paper — with the original math and figures intact — in one tap.
 The hard part is not summarising; it's **trusting the summary**. Every LLM claim in Lekt must cite
 a quote from the paper, and a verifier checks the quote and every number before the card ships.
 
+## In numbers
+
+Measured on the live system, December 2026. Method and raw tables are linked in each section.
+
+- **Grounding gate:** card-level grounding **58% → 95%** (claim faithfulness 97% → 100% over 499
+  claims, 0% numbers missing from the paper) on a 20-paper eval.
+- **Plain-English prompt:** reading ease **Flesch 20 → 31**, first-draft sentences 30 → 21 words,
+  schema-valid JSON 89% → 100%, 11% fewer LLM calls per paper.
+- **Feed quality:** a card quality gate cut malformed cards (raw PDF text: author blocks, section
+  headings, repeated sentences) from **34% of the live feed to 0%**.
+- **Redis cache (Upstash):** server time **4–5× lower** on a cache hit: paper 32 → 8 ms p50,
+  search 50 → 9.5 ms p50.
+- **Region co-location:** moving Postgres next to the API cut each DB round trip **~150 ms → 19 ms**
+  and end-to-end page loads **1.4–1.6 s → ~0.35 s** (measured from India).
+- **Admission gate:** 1,363 papers harvested per run → ~960 admitted on significance + reader interest.
+- **165 API tests** (pytest, no network), migration round-trip in CI, post-deploy smoke test.
+
 ## What it does
 
 - **Multi-source harvest, every morning.** arXiv (OAI-PMH), Hugging Face Daily Papers (upvotes,
@@ -161,6 +178,24 @@ easier to read (Flesch 20 → 31, first-draft sentences 30 → 21 words) and nee
 flagged card. The readability lint is deliberately strict (any sentence over 32 words, any
 undefined acronym), so most cards still have at least one issue. Full tables:
 [`apps/api/evals/RESULTS.md`](apps/api/evals/RESULTS.md).
+
+### Performance & caching
+
+Redis (Upstash, REST over httpx) caches the non-personalised reads: single papers, stats and search.
+Values carry a cache generation, so the daily ingest invalidates everything with one `INCR`. Every
+call fails open behind a 30 s circuit breaker, and a `Server-Timing` header separates server time
+from network time. Measured against production on 2026-12-09 (25 papers and 15 searches, each
+requested twice: first a miss, then a hit):
+
+| Endpoint | Cache miss (p50 / p95) | Cache hit (p50 / p95) | Speed-up (p50) |
+| :-- | --: | --: | --: |
+| `GET /v1/papers/{id}` | 31.9 / 60.6 ms | **7.9 / 23.5 ms** | 4.0× |
+| `GET /v1/feed?q=` (search) | 49.5 / 124.7 ms | **9.5 / 11.7 ms** | 5.2× |
+| `GET /v1/streams/all/papers` (ranked, not cached) | 39.2 / 70.2 ms | — | — |
+
+Server time, from `Server-Timing`. Before the database moved from Tokyo to Ohio (where the API runs),
+the same endpoints took 1.2–1.8 s end to end; they now take ~0.33–0.43 s from India, almost all of
+it network distance.
 
 Health probes: `GET /health` (liveness, reports the deployed commit) and `GET /health/ready`
 (readiness, runs `SELECT 1` and reports DB latency; 503 if the database is down).
