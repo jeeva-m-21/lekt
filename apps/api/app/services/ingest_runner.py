@@ -135,6 +135,7 @@ async def harvest_and_generate_cards(
             threshold=settings.admission_threshold,
             lookup_cap=settings.admission_lookup_cap,
             api_key=settings.openalex_api_key,
+            reranker_api_key=settings.fireworks_api_key if settings.admission_reranker_enabled else None,
         )
         decisions = result.decisions
         records = result.admitted
