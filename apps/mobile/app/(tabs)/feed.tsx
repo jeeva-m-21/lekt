@@ -27,6 +27,7 @@ import {
   type PaperSource,
   type StreamSort,
 } from "../../src/lib/feedData";
+import { freshDecision } from "../../src/lib/feedSwap";
 import { kvGet, kvSet } from "../../src/lib/kv";
 import { useLibrary } from "../../src/lib/libraryStore";
 import { FONTS, useLektTheme } from "../../src/lib/theme";
@@ -66,7 +67,12 @@ export default function FeedScreen() {
   const [total, setTotal] = useState<number | null>(null);
   const [status, setStatus] = useState<Status>("loading");
   const [showingCache, setShowingCache] = useState(false);
+  const listRef = useRef<FlashList<FeedItem>>(null);
+  // A fresher page that would reorder what's on screen: offered in the status pill, not swapped in.
+  const [pendingPage, setPendingPage] = useState<{ page: NonNullable<Awaited<ReturnType<typeof fetchFeedPage>>>; newCount: number } | null>(null);
   const [slow, setSlow] = useState(false);
+  // Skeleton only when loading takes a while: a 100 ms skeleton flash before the cached list is noise.
+  const [skeletonDue, setSkeletonDue] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [saveTarget, setSaveTarget] = useState<FeedItem | null>(null);
@@ -116,14 +122,22 @@ export default function FeedScreen() {
       const id = ++requestId.current;
       setStatus("loading");
       setSlow(false);
+      setSkeletonDue(false);
+      const skeletonTimer = setTimeout(() => {
+        if (id === requestId.current) setSkeletonDue(true);
+      }, 400);
       const slowTimer = setTimeout(() => {
         if (id === requestId.current) setSlow(true);
       }, 4000);
 
+      setPendingPage(null);
+      let shown: FeedItem[] = [];
       if (!opts.force) {
         const cached = params.q ? null : await loadCachedFeed(key);
         if (id !== requestId.current) return clearTimeout(slowTimer);
-        setItems(cached?.items ?? []);
+        shown = cached?.items ?? [];
+        if (shown.length) clearTimeout(skeletonTimer);
+        setItems(shown);
         setNextCursor(cached?.nextCursor ?? null);
         setTotal(cached?.total ?? null);
         setShowingCache(Boolean(cached?.items.length));
@@ -131,12 +145,18 @@ export default function FeedScreen() {
 
       const page = await fetchFeedPage(params);
       clearTimeout(slowTimer);
+      clearTimeout(skeletonTimer);
       if (id !== requestId.current) return;
       if (page) {
-        setItems(page.items);
-        setNextCursor(page.nextCursor);
-        setTotal(page.total ?? page.items.length);
-        setShowingCache(false);
+        const decision = freshDecision(shown, page.items);
+        if (decision.action === "hold") {
+          setPendingPage({ page, newCount: decision.newCount });
+        } else {
+          setItems(page.items);
+          setNextCursor(page.nextCursor);
+          setTotal(page.total ?? page.items.length);
+          setShowingCache(false);
+        }
         setStatus("live");
         library.seedFromFeed(page.items);
         if (!params.q) void saveCachedFeed(key, page);
@@ -177,8 +197,22 @@ export default function FeedScreen() {
     setRefreshing(false);
   }, [load, library]);
 
-  const statusText =
-    status === "loading"
+  const showPending = useCallback(() => {
+    if (!pendingPage) return;
+    const { page } = pendingPage;
+    setItems(page.items);
+    setNextCursor(page.nextCursor);
+    setTotal(page.total ?? page.items.length);
+    setShowingCache(false);
+    setPendingPage(null);
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  }, [pendingPage]);
+
+  const statusText = pendingPage
+    ? pendingPage.newCount > 0
+      ? `${pendingPage.newCount} new · Tap to show`
+      : "Updated · Tap to show"
+    : status === "loading"
       ? showingCache
         ? "Updating…"
         : "Loading…"
@@ -264,13 +298,18 @@ export default function FeedScreen() {
       ) : (
         <View style={styles.dateline}>
           <Text style={[styles.date, { color: colors.textSecondary }]}>{todayLabel()}</Text>
-          <Pressable onPress={() => void onRefresh()} style={styles.statusPill} hitSlop={8}>
+          <Pressable
+            onPress={() => (pendingPage ? showPending() : void onRefresh())}
+            style={styles.statusPill}
+            hitSlop={8}
+          >
             <View
               style={[
                 styles.dot,
                 {
-                  backgroundColor:
-                    status === "live"
+                  backgroundColor: pendingPage
+                    ? colors.accentSignal
+                    : status === "live"
                       ? colors.semanticPass
                       : status === "loading"
                         ? colors.accentSignal
@@ -278,7 +317,9 @@ export default function FeedScreen() {
                 },
               ]}
             />
-            <Text style={[styles.statusText, { color: colors.textMuted }]}>{statusText}</Text>
+            <Text style={[styles.statusText, { color: pendingPage ? colors.accentSignal : colors.textMuted }]}>
+              {statusText}
+            </Text>
           </Pressable>
         </View>
       )}
@@ -405,7 +446,9 @@ export default function FeedScreen() {
       ) : null}
 
       {items.length === 0 ? (
-        status === "loading" ? (
+        status === "loading" && !skeletonDue ? (
+          <View style={{ flex: 1 }} />
+        ) : status === "loading" ? (
           <ScrollView contentContainerStyle={styles.listContent}>
             {slow ? (
               <Text style={[styles.slowNote, { color: colors.textMuted }]}>
@@ -460,6 +503,7 @@ export default function FeedScreen() {
         )
       ) : (
         <FlashList
+          ref={listRef}
           data={items}
           keyExtractor={(i) => i.paper.id}
           estimatedItemSize={240}
