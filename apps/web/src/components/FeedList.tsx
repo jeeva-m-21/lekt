@@ -62,9 +62,23 @@ const STORAGE_KEYS = {
   paperTags: "lekt-paper-tags",
   paperNotes: "lekt-paper-notes",
   knownItems: "lekt-known-items",
+  lastFeed: "lekt-last-feed",
 } as const;
 
 const MAX_KNOWN_ITEMS = 300;
+// Last default-view page exactly as the server ranked it: shown instantly on a cold visit so the
+// list never re-sorts under the reader. Older snapshots are skipped (skeleton, then fresh).
+const LAST_FEED_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+// Only show the loading skeleton if loading actually takes a while (no flash on fast loads).
+const SKELETON_DELAY_MS = 400;
+
+type LastFeedSnapshot = { savedAt: number; res: StreamFeedResponse };
+
+function sameTopIds(a: FeedItem[], b: FeedItem[]): boolean {
+  const n = Math.min(a.length, b.length, 10);
+  for (let i = 0; i < n; i += 1) if (a[i].paper.id !== b[i].paper.id) return false;
+  return n > 0 || a.length === b.length;
+}
 
 function readStoredJson<T>(key: string): T | null {
   if (typeof window === "undefined") return null;
@@ -209,6 +223,9 @@ export function FeedList({ items: initialItems }: FeedListProps) {
   const [streamRefreshNonce, setStreamRefreshNonce] = useState(0);
   const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(initialItems.length === 0);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const [skeletonDue, setSkeletonDue] = useState(false);
+  // A fresher first page that differs from what's on screen: offered via a pill, never swapped in.
+  const [pendingFresh, setPendingFresh] = useState<{ key: string; res: StreamFeedResponse } | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const streamRequestIdRef = useRef(0);
 
@@ -510,9 +527,32 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       }
     }
 
+    const isDefaultView =
+      activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch && sort === "relevance";
+    let shownItems: FeedItem[] | null = null;
+    if (isDefaultView) {
+      const snap = readStoredJson<LastFeedSnapshot>(STORAGE_KEYS.lastFeed);
+      if (
+        snap &&
+        Date.now() - snap.savedAt < LAST_FEED_MAX_AGE_MS &&
+        Array.isArray(snap.res?.items) &&
+        snap.res.items.length > 0
+      ) {
+        shownItems = snap.res.items;
+        setStreamState({
+          key: streamCacheKey,
+          items: snap.res.items,
+          nextCursor: snap.res.next_cursor ?? null,
+          total: snap.res.total,
+        });
+        setAllPapersTotal(snap.res.total);
+      }
+    }
+
     setStreamOffline(false);
-    setIsLoadingFeed(true);
+    setIsLoadingFeed(shownItems === null);
     setIsLoadingMore(false);
+    setPendingFresh(null);
 
     void fetchStreamPapers({
       streamId: activeStreamId,
@@ -525,15 +565,22 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       .then((res) => {
         if (controller.signal.aborted || reqId !== streamRequestIdRef.current) return;
         if (res) {
-          setStreamState({
-            key: streamCacheKey,
-            items: res.items,
-            nextCursor: res.next_cursor,
-            total: res.total,
-          });
+          if (shownItems && !sameTopIds(shownItems, res.items)) {
+            setPendingFresh({ key: streamCacheKey, res });
+          } else {
+            setStreamState({
+              key: streamCacheKey,
+              items: res.items,
+              nextCursor: res.next_cursor,
+              total: res.total,
+            });
+          }
           setStreamOffline(false);
           if (activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch) {
             setAllPapersTotal(res.total);
+          }
+          if (isDefaultView) {
+            writeStoredJson(STORAGE_KEYS.lastFeed, { savedAt: Date.now(), res } satisfies LastFeedSnapshot);
           }
           if (typeof window !== "undefined") {
             try {
@@ -542,7 +589,7 @@ export function FeedList({ items: initialItems }: FeedListProps) {
               // ignore storage quota errors
             }
           }
-        } else {
+        } else if (!shownItems) {
           setStreamOffline(true);
         }
       })
@@ -834,14 +881,32 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     return counts;
   }, [collections, paperCollections]);
 
-  const canShowColdBootCache =
-    activeView === "feed" &&
-    streamItems === null &&
-    !streamOffline &&
-    activeStreamId === "all" &&
-    selectedSources.length === 0 &&
-    !debouncedSearch &&
-    sort === "relevance";
+  // The old cold-boot path showed the whole localStorage pool in client-side order, then the
+  // server's ranking replaced it a second later (the feed visibly reshuffled). The server-ordered
+  // snapshot (STORAGE_KEYS.lastFeed) replaces it.
+  const canShowColdBootCache = false;
+
+  useEffect(() => {
+    if (!isLoadingFeed) {
+      setSkeletonDue(false);
+      return;
+    }
+    const t = window.setTimeout(() => setSkeletonDue(true), SKELETON_DELAY_MS);
+    return () => window.clearTimeout(t);
+  }, [isLoadingFeed]);
+
+  const showFreshPapers = () => {
+    if (!pendingFresh) return;
+    const { key, res } = pendingFresh;
+    setStreamState({ key, items: res.items, nextCursor: res.next_cursor, total: res.total });
+    setPendingFresh(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const freshCount =
+    pendingFresh && pendingFresh.key === streamCacheKey && streamItems
+      ? pendingFresh.res.items.filter((i) => !streamItems.some((s) => s.paper.id === i.paper.id)).length
+      : 0;
+  const hasPendingFresh = pendingFresh !== null && pendingFresh.key === streamCacheKey;
 
   const visibleItems = useMemo(() => {
     const usingServerStream = activeView === "feed" && streamItems !== null;
@@ -1072,7 +1137,23 @@ export function FeedList({ items: initialItems }: FeedListProps) {
             )}
           </div>
 
-          {isLoadingFeed && visibleItems.length === 0 ? (
+          {activeView === "feed" && hasPendingFresh && (
+            <div className="sticky top-3 z-20 flex justify-center">
+              <button
+                type="button"
+                onClick={showFreshPapers}
+                className="rounded-full border border-accentSignal/70 bg-surface px-3.5 py-1 text-[12px] font-medium text-accentSignal shadow-md lekt-ease transition-colors hover:bg-elevated"
+              >
+                {freshCount > 0
+                  ? `${freshCount} new ${freshCount === 1 ? "paper" : "papers"} · Show`
+                  : "Updated ranking · Refresh"}
+              </button>
+            </div>
+          )}
+
+          {isLoadingFeed && visibleItems.length === 0 && !skeletonDue ? (
+            <div aria-busy="true" className="min-h-[40vh]" />
+          ) : isLoadingFeed && visibleItems.length === 0 ? (
             <div className="space-y-4">
               <p className="text-[12.5px] text-textMuted">
                 Waking the server. The first load can take up to a minute; after that, papers open instantly.
