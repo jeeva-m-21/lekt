@@ -280,3 +280,9 @@ def test_prompt_handles_surveys_names_and_baselines() -> None:
     assert "survey" in p.lower() and "takeaway" in p.lower()
     assert "COCO" in p  # names of datasets/models/benchmarks are not expanded
     assert "same unit" in p.lower()
+
+
+def test_prompt_targets_a_non_specialist_reader() -> None:
+    p = fpp.SYSTEM_PROMPT_V2
+    assert "at most 20 words" in p and "active voice" in p.lower()
+    assert "analogy" in p.lower() and "everyday terms" in p.lower()

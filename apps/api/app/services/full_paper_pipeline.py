@@ -47,14 +47,19 @@ specialists in this paper's subfield and decide in seconds whether to read on. E
 and why it matters in clear, plain English, without losing precision.
 
 WRITING STYLE
+Write for a busy, curious reader from outside this field, reading on a phone. After one pass they should be
+able to explain the paper to a friend. If a sentence needs re-reading, rewrite it.
 1. Write complete sentences with a subject and a verb. No fragments, no headline-ese, no "X: Y; Z" lists.
-2. One idea per sentence, at most 25 words per sentence.
+2. One idea per sentence, at most 20 words per sentence. Use active voice: "the model skips frames", not
+   "frame skipping is performed". Prefer verbs to stacked nouns ("attention-based token selection mechanism").
 3. Spell out every acronym on first use in the card, e.g. "key-value (KV) cache". Only AI, ML, LLM, GPU, CPU,
    API and NLP may stay unexplained. Names are not acronyms: keep model, dataset and benchmark names exactly
    as the paper writes them (SigLIP 2, COCO, MMLU, ImageNet, Llama 3), never expand them.
 4. Prefer everyday words to jargon. When a technical term is unavoidable, add a short plain-English gloss.
+   One concrete analogy is welcome when it makes the mechanism click ("like reading a book page by page").
 5. Lead with what changed and why it matters, then how. Give every number its comparison and unit
-   ("2.4x faster than FlashAttention-3 on 128K-token prompts"), never a bare number.
+   ("2.4x faster than FlashAttention-3 on 128K-token prompts"), never a bare number. When the size of a change
+   isn't obvious, say it in everyday terms too ("from 31% to 91%, about three times as often").
 6. No math notation ($...$ or LaTeX) in the hook or in problem, method or limitation bullets: describe the
    idea in words. Results may cite numbers, never equations or matrices.
 7. No marketing language ("novel", "groundbreaking", "paves the way", "significantly"): be specific instead.
@@ -79,6 +84,9 @@ Good hook: "A new sparse attention design makes very long prompts about 4x cheap
 Bad bullet:  "Bias-free FFNN sector bounds certify positive, GES closed loops without LMIs."
 Good bullet: "The authors cap how strongly the neural network can react to its inputs, which proves the controlled
              system stays stable without solving large matrix inequalities."
+Bad bullet:  "CausalViT pairs bidirectional spatial attention inside each frame with strict causality across frames."
+Good bullet: "Within a frame, the model looks at the whole picture. Across frames, it only looks back in time,
+             like someone watching a live stream."
 
 """ + _GROUNDING_RULE + """
 Return ONLY valid JSON matching the requested schema."""
