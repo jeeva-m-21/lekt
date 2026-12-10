@@ -146,3 +146,37 @@ async def test_an_llm_card_that_fails_the_gate_is_replaced() -> None:
         cg._call_llm_client = orig
     assert card_quality_issues(card.model_dump()) == []
     assert card.verification_status == "summary"
+
+
+async def test_llm_card_accepts_section_id_citations() -> None:
+    """Real Muse Spark output (2026-12-11): the basic-card prompt asked for "section_id" while the
+    schema wants "section", so every citation failed validation and the card fell back to a summary."""
+    from uuid import uuid4
+
+    from app.services import card_generator as cg
+
+    cit = [{"section_id": "abstract", "quote": "We train a video world model on long play sessions."}]
+    layer = {"bullets": [{"lead": "Lead", "text": "A concise sentence."}], "citations": cit}
+
+    async def fake_llm(**kw):
+        return {
+            "id": str(uuid4()),
+            "paper_id": str(uuid4()),
+            "hook": {"text": "A hook sentence.", "citation": cit[0]},
+            "problem": layer, "method": layer, "results": {**layer, "metrics": []}, "limitations": layer,
+            "audio_script": "Host: hi. Researcher: hello.", "audio_duration_sec": 55,
+            "verification_status": "verified",
+        }
+
+    card = await cg._call_llm_client(fake_llm, uuid4(), "T", [], [])
+    assert card.problem.citations[0].section == "abstract"
+    assert card.hook.citations[0].section == "abstract"  # the prompt's singular "citation" is kept too
+
+
+def test_basic_card_prompt_asks_for_schema_field_names() -> None:
+    import inspect
+
+    from app.services import card_generator as cg
+
+    src = inspect.getsource(cg.CardLLMClient.generate_card)
+    assert '"section_id"' not in src and '"section": "' in src

@@ -318,7 +318,22 @@ async def _call_llm_client(
         return raw
     if isinstance(raw, str):
         raw = json.loads(raw)
-    return PaperCardContent.model_validate(raw)
+    return PaperCardContent.model_validate(_normalize_citations(raw))
+
+
+def _normalize_citations(raw: Any) -> Any:
+    """Accept the citation shapes LLMs actually return: {"section_id": …} for {"section": …}, and a
+    single hook "citation" object for the "citations" list (both seen from Muse Spark)."""
+    if isinstance(raw, list):
+        return [_normalize_citations(x) for x in raw]
+    if not isinstance(raw, dict):
+        return raw
+    out = {k: _normalize_citations(v) for k, v in raw.items()}
+    if "quote" in out and "section" not in out and "section_id" in out:
+        out["section"] = out.pop("section_id")
+    if isinstance(out.get("citation"), dict) and not out.get("citations"):
+        out["citations"] = [out.pop("citation")]
+    return out
 
 
 async def generate_paper_card(
@@ -432,11 +447,11 @@ class CardLLMClient:
             "{\n"
             '  "paper_id": "<Paper ID>",\n'
             '  "impact_badge": "short 2-4 word badge or null",\n'
-            '  "hook": {"text": "1-2 sentence punchy summary", "highlight_metric": "metric or null", "citation": {"section_id": "...", "quote": "verbatim quote"}},\n'
-            '  "problem": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section_id": "...", "quote": "verbatim quote"}]},\n'
-            '  "method": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section_id": "...", "quote": "verbatim quote"}]},\n'
-            '  "results": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "metrics": [], "citations": [{"section_id": "...", "quote": "verbatim quote"}]},\n'
-            '  "limitations": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section_id": "...", "quote": "verbatim quote"}]},\n'
+            '  "hook": {"text": "1-2 sentence punchy summary", "highlight_metric": "metric or null", "citations": [{"section": "...", "quote": "verbatim quote"}]},\n'
+            '  "problem": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section": "...", "quote": "verbatim quote"}]},\n'
+            '  "method": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section": "...", "quote": "verbatim quote"}]},\n'
+            '  "results": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "metrics": [], "citations": [{"section": "...", "quote": "verbatim quote"}]},\n'
+            '  "limitations": {"bullets": [{"lead": "2-4 words", "text": "concise sentence"}], "citations": [{"section": "...", "quote": "verbatim quote"}]},\n'
             '  "audio_script": "45-60s spoken script",\n'
             '  "audio_duration_sec": 55,\n'
             '  "verification_status": "verified"\n'
