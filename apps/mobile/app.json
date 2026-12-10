@@ -2,7 +2,7 @@
   "expo": {
     "name": "Lekt",
     "slug": "lekt-mobile",
-    "version": "0.5.1",
+    "version": "0.5.2",
     "orientation": "portrait",
     "scheme": "lekt",
     "userInterfaceStyle": "automatic",
@@ -19,7 +19,7 @@
       "userInterfaceStyle": "automatic"
     },
     "android": {
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#121110"
