@@ -1,14 +1,25 @@
-name: Daily Paper Ingest (Hugging Face + Hacker News + arXiv, OpenAlex admission gate)
+name: Paper Ingest (6x daily; Hugging Face + Hacker News + arXiv, OpenAlex admission gate)
 
 on:
+  # 6 runs a day, 2 cards each (12/day, spread out). Only the 06:00 run harvests + reranks
+  # (the reranker is paid; re-scoring the same window 6x would 6x its cost).
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "0 6 * * *"               # harvest + cards
+    - cron: "0 2,10,14,18,22 * * *"   # cards only
   workflow_dispatch:
     inputs:
       max_cards:
-        description: "Max new papers to harvest and upgrade"
+        description: "Max papers to card + LLM-upgrade (each ~2.5 LLM calls)"
         required: false
-        default: "20"
+        default: "2"
+      harvest:
+        description: "Harvest sources + run admission (reranker) first"
+        required: false
+        default: "true"
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
 
 jobs:
   ingest:
@@ -32,17 +43,19 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: alembic upgrade head
 
-      - name: Harvest sources, refresh citations & run full-paper Fireworks pipeline
+      - name: Harvest sources (06:00 run), then cards + grounded LLM upgrades
         env:
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}   # embeddings + reranker only
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}               # card LLM (Meta Muse Spark 1.3 contributor)
           SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           DB_FALLBACK_TO_MOCK: "false"
           STANDALONE_DEV_MODE: "false"
-          MAX_CARDS: ${{ github.event.inputs.max_cards || '10' }}
+          MAX_CARDS: ${{ github.event.inputs.max_cards || '2' }}
+          HARVEST: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.harvest || github.event.schedule == '0 6 * * *' }}
         run: |
           python - <<'PY'
           import asyncio
@@ -55,11 +68,13 @@ jobs:
           from app.services.reading_time import full_text_word_count
 
           async def main():
-              max_cards = int(os.environ.get("MAX_CARDS", "10"))
+              max_cards = int(os.environ.get("MAX_CARDS", "2"))
+              harvest = os.environ.get("HARVEST", "true") == "true"
+              print("Harvest this run:", harvest)
               from app.database import engine
               print("Database host:", engine.url.host)  # host only, never credentials
               async with async_session_factory() as db:
-                  harvest_stats = await harvest_and_generate_cards(db, max_cards=max_cards)
+                  harvest_stats = await harvest_and_generate_cards(db, max_cards=max_cards, harvest=harvest)
                   print("Harvest stats:", harvest_stats)
 
                   # Cards that aren't fit to show (raw PDF text from the old fallback) → clean

@@ -114,13 +114,16 @@ async def harvest_and_generate_cards(
     days_back: int = 3,
     max_pages: int = 1,
     max_cards: int = 15,
+    harvest: bool = True,
 ) -> dict[str, int]:
     """Harvest every enabled source, then generate grounded PaperCards for the best uncarded papers.
 
     Card generation is the costly (LLM) step, so ``max_cards`` caps it; metadata for every
     harvested paper is stored regardless so later runs (and search) can use it.
+    ``harvest=False`` is a card-only run (the ingest runs 6x a day, only one harvests): no sources,
+    no admission/reranker (paid), no citation lookups — just cards for already-admitted papers.
     """
-    per_source = await fetch_from_sources(days_back=days_back, max_pages=max_pages)
+    per_source = await fetch_from_sources(days_back=days_back, max_pages=max_pages) if harvest else {}
     records = [r for recs in per_source.values() for r in recs]
 
     # Admission gate: only papers that are significant AND match reader interest get stored.
@@ -233,8 +236,8 @@ async def harvest_and_generate_cards(
 
     await session.commit()
 
-    citations_updated = await enrich_citations(
-        session, limit=400, api_key=settings.semantic_scholar_api_key
+    citations_updated = (
+        await enrich_citations(session, limit=400, api_key=settings.semantic_scholar_api_key) if harvest else 0
     )
     stats = {f"harvested_{name}": len(recs) for name, recs in per_source.items()}
     return {
