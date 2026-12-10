@@ -20,6 +20,7 @@ import { initOfflineStore } from "../src/lib/offlineStore";
 import { LektThemeProvider, useLektTheme } from "../src/lib/theme";
 import { AudioPlayerProvider } from "../src/lib/audioPlayer";
 import { LibraryProvider } from "../src/lib/libraryStore";
+import { loadSession } from "../src/lib/auth";
 
 // Keep the native splash up until fonts are ready: no first frame in the system font.
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -70,6 +71,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     void initOfflineStore();
+    void loadSession(); // before the first feed fetch, so it's sent signed in
   }, []);
 
   const ready = fontsLoaded || Boolean(fontError);

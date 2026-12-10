@@ -11,6 +11,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { ChevronRight, FileText, Folder, Plus, X } from "lucide-react-native";
+import { AccountCard } from "../../src/components/AccountCard";
 import { useLibrary } from "../../src/lib/libraryStore";
 import { useLektTheme } from "../../src/lib/theme";
 
@@ -90,6 +91,7 @@ export default function LibraryScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.contentContainer}
       >
+        <AccountCard />
         <Text style={[styles.sectionHeading, { color: colors.textMuted }]}>
           Collections
         </Text>

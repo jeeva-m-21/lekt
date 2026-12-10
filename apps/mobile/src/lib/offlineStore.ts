@@ -1,4 +1,5 @@
 import type { FeedItem, InteractionEvent } from "@lekt/shared";
+import { authHeaders, reportUnauthorized } from "./authToken";
 import {
   DEFAULT_API_URL,
   fetchMobilePaperById,
@@ -286,7 +287,7 @@ export async function flushOutbox(
     const timeout = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(`${baseUrl}/v1/interactions/batch`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       signal: controller.signal,
       body: JSON.stringify({
         device_id: deviceId,
@@ -295,6 +296,7 @@ export async function flushOutbox(
     });
     clearTimeout(timeout);
 
+    if (res.status === 401) reportUnauthorized();
     if (!res.ok) {
       return { flushed: 0, remaining: events.length };
     }

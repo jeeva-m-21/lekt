@@ -1,5 +1,6 @@
 import type { FeedItem, PaperSource, StreamSort } from "@lekt/shared";
 import mockFeedData from "@lekt/shared/fixtures/mock_cards.json";
+import { authHeaders, reportUnauthorized } from "./authToken";
 import { kvGet, kvSet } from "./kv";
 import type { StreamSummary } from "./topics";
 
@@ -54,7 +55,8 @@ async function fetchJson<T>(url: string, timeoutMs: number, signal?: AbortSignal
   const onAbort = () => controller.abort();
   signal?.addEventListener("abort", onAbort);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { signal: controller.signal, headers: authHeaders() });
+    if (res.status === 401) reportUnauthorized();
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
