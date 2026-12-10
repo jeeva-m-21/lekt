@@ -1,6 +1,7 @@
 import React, { memo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
+import { Image } from "expo-image";
 import {
   Bookmark,
   CheckCircle2,
@@ -62,6 +63,8 @@ function PaperCardImpl({
   const audioLoading = isThisAudio && audio.isLoading;
   const metric = card.hook.highlight_metric ?? card.impact_badge;
   const open = () => router.push(`/paper/${paper.id}`);
+  // URL, not boolean: FlashList recycles this component for other papers
+  const [failedFigure, setFailedFigure] = useState<string | null>(null);
 
   return (
     <View
@@ -100,6 +103,21 @@ function PaperCardImpl({
         <Text style={[styles.hook, { color: colors.textSecondary }]}>
           {formatInlineMath(card.hook.text)}
         </Text>
+        {/* Key figure in the feed: whole figure on a paper panel (diagrams are often transparent or
+            white), expo-image because many arXiv figures are SVG. Hidden if it fails to load. */}
+        {card.key_figure_url && failedFigure !== card.key_figure_url ? (
+          <View style={[styles.figure, { borderColor: colors.borderSubtle }]}>
+            <Image
+              source={{ uri: card.key_figure_url }}
+              style={styles.figureImg}
+              contentFit="contain"
+              transition={150}
+              recyclingKey={card.key_figure_url}
+              accessibilityLabel={card.key_figure_caption ?? "Key figure"}
+              onError={() => setFailedFigure(card.key_figure_url ?? null)}
+            />
+          </View>
+        ) : null}
       </Pressable>
 
       {expanded ? (
@@ -239,6 +257,14 @@ function PaperCardImpl({
 export const PaperCard = memo(PaperCardImpl);
 
 const styles = StyleSheet.create({
+  figure: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: "#FAF8F4",
+  },
+  figureImg: { width: "100%", height: 190 },
   card: {
     borderWidth: 1,
     borderRadius: 18,

@@ -71,6 +71,7 @@ export function PaperCard({
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioElapsed, setAudioElapsed] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [figureFailed, setFigureFailed] = useState(false);
 
   useEffect(() => {
     const el = cardRef.current;
@@ -260,6 +261,27 @@ export function PaperCard({
           {card.hook.text}
         </p>
 
+        {/* Key figure: visible in the feed (most cards have one), whole figure on a paper panel so
+            diagrams with transparent/white backgrounds stay readable in dark mode. Tap to zoom. */}
+        {card.key_figure_url && !figureFailed && (
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            aria-label="Enlarge key figure"
+            className="mt-4 block w-full overflow-hidden rounded-xl border border-borderSubtle bg-[#FAF8F4] lekt-ease transition-opacity hover:opacity-95"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={card.key_figure_url}
+              alt={card.key_figure_caption ?? `Key figure from ${paper.title}`}
+              loading="lazy"
+              decoding="async"
+              onError={() => setFigureFailed(true)}
+              className="mx-auto max-h-60 w-full object-contain p-2"
+            />
+          </button>
+        )}
+
         {/* 4. Progressive Disclosure: PMRC Breakdown (Hidden until expanded) */}
         {expanded && (
           <div className="mt-5 border-t border-borderSubtle pt-4">
@@ -337,26 +359,6 @@ export function PaperCard({
               </div>
             )}
 
-            {/* Real Hero Figure (Only rendered when an actual figure URL exists) */}
-            {card.key_figure_url && (
-              <button
-                type="button"
-                onClick={() => setLightboxOpen(true)}
-                className="mt-4 block w-full overflow-hidden rounded-xl border border-borderSubtle bg-elevated text-left lekt-ease transition-opacity hover:opacity-95"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={card.key_figure_url}
-                  alt={card.key_figure_caption ?? paper.title}
-                  className="max-h-48 w-full object-cover"
-                />
-                {card.key_figure_caption && (
-                  <p className="px-3 py-2 font-mono text-[11px] text-textMuted">
-                    {card.key_figure_caption}
-                  </p>
-                )}
-              </button>
-            )}
           </div>
         )}
 
