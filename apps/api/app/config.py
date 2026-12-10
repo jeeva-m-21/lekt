@@ -77,14 +77,22 @@ class Settings(BaseSettings):
     cache_ttl_paper: int = 3600
     cache_ttl_search: int = 600
 
+    # Card/overlay LLM: any OpenAI-compatible chat API (app/services/llm_client.py). Default: Meta Muse
+    # Spark 1.3 contributor tier (cheap; Meta may train on what we send, so only public paper text
+    # goes there, never reader data). Unset LLM_API_KEY → no LLM cards, deterministic summaries only.
+    llm_api_key: str | None = None
+    llm_base_url: str = "https://api.meta.ai/v1"
+    llm_model: str = "muse-spark-1.3-contributor"
+    llm_timeout_seconds: float = 240.0
+    # minimal | low | medium | high | xhigh (Muse Spark defaults to high, which burns output tokens)
+    llm_reasoning_effort: str = "low"
+    llm_json_object: bool = False  # send response_format json_object (Fireworks yes; Meta doesn't document it)
+    llm_prompt_version: str = "v2"  # v1 = terse original, v2 = plain-English style guide
+
+    # Fireworks: embeddings + admission reranker only (budget ~$1/month). Not used for chat.
     fireworks_api_key: str | None = None
     fireworks_base_url: str = "https://api.fireworks.ai/inference/v1"
     fireworks_embed_model: str = "accounts/fireworks/models/qwen3-embedding-8b"
-    fireworks_llm_model: str = "accounts/fireworks/models/minimax-m3p1-flash"
-    fireworks_timeout_seconds: float = 240.0
-    # "low" | "medium" | "high" or an int token budget (Fireworks reasoning_effort)
-    fireworks_reasoning_effort: str | int = "low"
-    fireworks_prompt_version: str = "v2"  # v1 = terse original, v2 = plain-English style guide
 
 
 settings = Settings()

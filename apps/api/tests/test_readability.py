@@ -87,7 +87,7 @@ async def test_grounded_but_unreadable_card_is_reprompted_for_style(monkeypatch:
             hook_text="Routing each token to a small adapter raises exact match from 61.2 to 68.4."
         )
 
-    monkeypatch.setattr(fpp, "generate_overlay_with_fireworks", fake_llm)
+    monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
     trace: list[dict[str, Any]] = []
     overlay, verification, attempts = await fpp.generate_grounded_overlay("T", _doc(), trace=trace)
     assert attempts == 2 and verification.passed
@@ -110,7 +110,7 @@ async def test_readability_never_beats_grounding(monkeypatch: pytest.MonkeyPatch
     async def fake_llm(title: str, doc: Any, feedback: str | None = None) -> dict[str, Any]:
         return replies.pop(0)
 
-    monkeypatch.setattr(fpp, "generate_overlay_with_fireworks", fake_llm)
+    monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
     overlay, verification, _ = await fpp.generate_grounded_overlay("T", _doc())
     assert verification.passed and overlay.hook_text.startswith("PTAR")
 
@@ -118,10 +118,10 @@ async def test_readability_never_beats_grounding(monkeypatch: pytest.MonkeyPatch
 def test_prompt_version_selects_style_guide(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services import full_paper_pipeline as fpp
 
-    monkeypatch.setattr(fpp.settings, "fireworks_prompt_version", "v1")
+    monkeypatch.setattr(fpp.settings, "llm_prompt_version", "v1")
     assert "<= 100 chars" in fpp._build_user_prompt("T", __import__("tests.test_grounded_overlay", fromlist=["_doc"])._doc())
     assert fpp.system_prompt() == fpp.SYSTEM_PROMPT_V1
-    monkeypatch.setattr(fpp.settings, "fireworks_prompt_version", "v2")
+    monkeypatch.setattr(fpp.settings, "llm_prompt_version", "v2")
     assert "plain English" in fpp.system_prompt() and "Spell out every acronym" in fpp.system_prompt()
     assert "GROUNDING" in fpp.system_prompt()  # grounding rules are kept verbatim
 
@@ -153,7 +153,7 @@ async def test_pipeline_stores_readability_report(monkeypatch: pytest.MonkeyPatc
         return _overlay()
 
     monkeypatch.setattr(fpp, "fetch_and_parse_paper", fake_parse)
-    monkeypatch.setattr(fpp, "generate_overlay_with_fireworks", fake_llm)
+    monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
     result = await fpp.process_paper_full_pipeline("T", "2501.00001")
     report = result["full_document"]["readability"]
     assert report["issues"] == [] and report["flesch"] > 0 and report["prompt"] in ("v1", "v2")

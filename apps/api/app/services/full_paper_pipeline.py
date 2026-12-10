@@ -1,4 +1,4 @@
-"""Pipeline combining lossless ar5iv parsing with Fireworks minimax-m3p1-flash compact overlay."""
+"""Pipeline combining lossless ar5iv parsing with a compact LLM overlay (settings.llm_*, default Muse Spark)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ import time
 import uuid
 from typing import Any
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.config import settings
 from app.schemas import PaperCardContent
 from app.services.grounding_verifier import VerificationResult, verify_card
+from app.services.llm_client import chat_completion
 from app.services.paper_parser import ParsedPaperDocument, fetch_and_parse_paper
 from app.services.readability import flesch_reading_ease, readability_issues
 
@@ -81,7 +81,7 @@ PROMPTS = {"v1": SYSTEM_PROMPT_V1, "v2": SYSTEM_PROMPT_V2}
 
 
 def system_prompt() -> str:
-    return PROMPTS.get(settings.fireworks_prompt_version, SYSTEM_PROMPT_V2)
+    return PROMPTS.get(settings.llm_prompt_version, SYSTEM_PROMPT_V2)
 
 
 
@@ -108,7 +108,7 @@ def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
 
     schema_hint = {
         "hook_text": (
-            "string (<= 100 chars)" if settings.fireworks_prompt_version == "v1"
+            "string (<= 100 chars)" if settings.llm_prompt_version == "v1"
             else "string: one plain-English sentence, <= 160 chars"
         ),
         "impact_badge": "string (short metric or topic tag, <= 24 chars)",
@@ -151,32 +151,15 @@ class OverlayResponseError(ValueError):
     """The LLM returned no usable answer (empty, or cut off at the output limit). Retryable."""
 
 
-async def generate_overlay_with_fireworks(
+async def generate_overlay_with_llm(
     title: str, doc: ParsedPaperDocument, feedback: str | None = None
 ) -> dict[str, Any]:
-    if not settings.fireworks_api_key:
-        raise RuntimeError("FIREWORKS_API_KEY is not configured")
-
-    url = f"{settings.fireworks_base_url.rstrip('/')}/chat/completions"
-    headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {settings.fireworks_api_key}",
-    }
-    payload = {
-        "model": settings.fireworks_llm_model,
-        "max_tokens": 12000,
-        "temperature": 0.2,
-        "response_format": {"type": "json_object"},
-        # Reasoning model: uncapped thinking used ~10.6k of the 12k output tokens and truncated the JSON.
-        "reasoning_effort": settings.fireworks_reasoning_effort,
-        "messages": [
-            {"role": "system", "content": system_prompt()},
-            {"role": "user", "content": _build_user_prompt(title, doc)},
-        ],
-    }
+    messages = [
+        {"role": "system", "content": system_prompt()},
+        {"role": "user", "content": _build_user_prompt(title, doc)},
+    ]
     if feedback:
-        payload["messages"].append(
+        messages.append(
             {
                 "role": "user",
                 "content": "Your previous answer was rejected by the validator:\n"
@@ -185,18 +168,13 @@ async def generate_overlay_with_fireworks(
             }
         )
 
-    # Long papers produce up to 12k output tokens; generation regularly exceeds 60 s.
-    timeout = httpx.Timeout(settings.fireworks_timeout_seconds, connect=15.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(url, headers=headers, json=payload)
-        resp.raise_for_status()
-        choice = (resp.json().get("choices") or [{}])[0]
-    content = (choice.get("message") or {}).get("content")
+    # Long papers produce up to 12k output tokens (reasoning included); timeout is settings.llm_timeout_seconds.
+    content, finish_reason = await chat_completion(messages, max_tokens=12000)
     if not content:
         raise OverlayResponseError(
-            f"no answer returned (finish_reason={choice.get('finish_reason')}); reasoning used the output budget"
+            f"no answer returned (finish_reason={finish_reason}); reasoning used the output budget"
         )
-    if choice.get("finish_reason") == "length":
+    if finish_reason == "length":
         raise OverlayResponseError("answer was cut off at the output limit")
 
     cleaned = re.sub(r"^```json\s*|\s*```$", "", content.strip())
@@ -329,7 +307,7 @@ async def generate_grounded_overlay(
     for attempts in range(1, MAX_OVERLAY_ATTEMPTS + 1):
         started = time.perf_counter()
         try:
-            raw = await generate_overlay_with_fireworks(title, doc, feedback)
+            raw = await generate_overlay_with_llm(title, doc, feedback)
             overlay = OverlayPayload.model_validate(raw)
         except OverlayResponseError as exc:
             feedback = (
@@ -380,7 +358,7 @@ async def generate_grounded_overlay(
 async def process_paper_full_pipeline(
     title: str, arxiv_id: str, fallback_abstract: str = ""
 ) -> dict[str, Any] | None:
-    """Run lossless ar5iv parse + Fireworks compact overlay for one genuine paper."""
+    """Run lossless ar5iv parse + LLM compact overlay for one genuine paper."""
     doc = await fetch_and_parse_paper(arxiv_id)
     if not doc or not doc.sections:
         return None
@@ -451,7 +429,7 @@ async def process_paper_full_pipeline(
                 [grounded_card["hook"]["text"]]
                 + [b["text"] for k in ("problem", "method", "results", "limitations") for b in grounded_card[k]["bullets"]]
             )), 1),
-            "prompt": settings.fireworks_prompt_version,
+            "prompt": settings.llm_prompt_version,
         },
     }
 
@@ -471,6 +449,6 @@ async def process_paper_full_pipeline(
         "key_figure_url": hero_fig["url"] if hero_fig else None,
         "key_figure_caption": hero_fig["caption"] if hero_fig else None,
         "full_document": full_document,
-        "model_version": settings.fireworks_llm_model,
+        "model_version": settings.llm_model,
         "verification_status": verification.status,
     }

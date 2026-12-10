@@ -4,7 +4,6 @@ import re
 from typing import Any
 from uuid import UUID, uuid4
 
-import httpx
 
 from app.config import settings
 
@@ -19,6 +18,7 @@ from app.schemas import (
 )
 from app.services.card_quality import card_quality_issues
 from app.services.grounding_verifier import extract_numeric_tokens, verify_card
+from app.services.llm_client import chat_completion
 from app.services.section_extractor import select_hero_figure
 from app.services.reading_time import audio_seconds
 
@@ -404,18 +404,8 @@ async def generate_paper_card(
     return card
 
 
-class FireworksCardLLMClient:
-    """OpenAI-compatible Fireworks AI client for PaperCardContent extraction."""
-
-    def __init__(
-        self,
-        api_key: str | None = None,
-        model: str | None = None,
-        base_url: str | None = None,
-    ) -> None:
-        self.api_key = api_key or settings.fireworks_api_key
-        self.model = model or settings.fireworks_llm_model
-        self.base_url = (base_url or settings.fireworks_base_url).rstrip("/")
+class CardLLMClient:
+    """Basic-card extraction over the configured OpenAI-compatible LLM (app/services/llm_client.py)."""
 
     async def generate_card(
         self,
@@ -424,9 +414,6 @@ class FireworksCardLLMClient:
         schema: dict[str, Any],
         context: dict[str, Any],
     ) -> dict[str, Any]:
-        if not self.api_key:
-            raise ValueError("FIREWORKS_API_KEY is not configured")
-
         # Keep context compact so fast models produce clean JSON
         compact_sections = [
             {
@@ -456,31 +443,11 @@ class FireworksCardLLMClient:
             "}"
         )
 
-        timeout = httpx.Timeout(settings.fireworks_timeout_seconds, connect=15.0)
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(
-                f"{self.base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_msg},
-                    ],
-                    "response_format": {"type": "json_object"},
-                    "max_tokens": 4096,
-                    "temperature": 0.2,
-                    # reasoning model: uncapped thinking eats the 4096-token budget → truncated JSON
-                    "reasoning_effort": settings.fireworks_reasoning_effort,
-                },
-            )
-            resp.raise_for_status()
-            data = resp.json()
-
-        content = data["choices"][0]["message"]["content"].strip()
+        content, _finish = await chat_completion(
+            [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_msg}],
+            max_tokens=4096,
+        )
+        content = content.strip()
         if content.startswith("```"):
             content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.DOTALL).strip()
         parsed = json.loads(content)

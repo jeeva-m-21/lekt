@@ -18,7 +18,7 @@ async def test_grounded_overlay_records_every_attempt(monkeypatch: pytest.Monkey
     async def fake_llm(title: str, doc: ParsedPaperDocument, feedback: str | None = None) -> dict[str, Any]:
         return replies.pop(0)
 
-    monkeypatch.setattr(fpp, "generate_overlay_with_fireworks", fake_llm)
+    monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
     trace: list[dict[str, Any]] = []
     _, verification, attempts = await fpp.generate_grounded_overlay("T", _doc(), trace=trace)
 

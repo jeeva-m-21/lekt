@@ -19,7 +19,8 @@ from app.services.sources.pending import load_pending, sync_pending
 from app.services.sources.selection import select_for_cards
 from app.services.sources.store import upsert_records
 from app.services.card_quality import card_quality_issues
-from app.services.card_generator import FireworksCardLLMClient, generate_paper_card
+from app.services.card_generator import CardLLMClient, generate_paper_card
+from app.services.llm_client import llm_configured
 from app.services.enrichment import embed_text
 from app.services.section_extractor import extract_from_arxiv_id
 
@@ -174,8 +175,8 @@ async def harvest_and_generate_cards(
         ).all()
         uncarded += [p for p in backlog if p.id not in taken][: max_cards - len(uncarded)]
 
-    llm_client = FireworksCardLLMClient() if settings.fireworks_api_key else None
-    model_tag = settings.fireworks_llm_model if llm_client else "deterministic-v1"
+    llm_client = CardLLMClient() if llm_configured() else None
+    model_tag = settings.llm_model if llm_client else "deterministic-v1"
 
     cards_created = 0
     skipped_unfit = 0
@@ -249,12 +250,12 @@ async def harvest_and_generate_cards(
     }
 
 
-async def upgrade_with_fireworks(session: AsyncSession, limit: int = 25) -> dict[str, int]:
-    """Re-embed papers with qwen3-embedding-8b and upgrade deterministic-v1 cards via minimax-m3p1-flash."""
-    if not settings.fireworks_api_key:
+async def upgrade_with_llm(session: AsyncSession, limit: int = 25) -> dict[str, int]:
+    """Re-embed papers (Fireworks embeddings) and upgrade deterministic-v1 cards via the configured LLM."""
+    if not llm_configured():
         return {"reembedded": 0, "upgraded_cards": 0}
 
-    llm_client = FireworksCardLLMClient()
+    llm_client = CardLLMClient()
     # The papers whose CARD still needs the LLM (newest first) — not simply the newest papers:
     # most papers have no card at all, so "newest 25 papers" skipped every older bad card forever.
     papers = (
@@ -307,7 +308,7 @@ async def upgrade_with_fireworks(session: AsyncSession, limit: int = 25) -> dict
                 existing_card.audio_script = card_content.audio_script
                 existing_card.verification_status = card_content.verification_status
                 if card_content.verification_status != "summary":  # the LLM card was kept
-                    existing_card.model_version = settings.fireworks_llm_model
+                    existing_card.model_version = settings.llm_model
                     upgraded_cards += 1
 
     await session.commit()
@@ -322,7 +323,7 @@ async def run_ingest(days_back: int = 7, max_cards: int = 15, skip_harvest: bool
             result = await harvest_and_generate_cards(
                 session, days_back=days_back, max_pages=1, max_cards=max_cards
             )
-        upgraded = await upgrade_with_fireworks(session, limit=25)
+        upgraded = await upgrade_with_llm(session, limit=25)
         return {"seeded": seeded, **result, **upgraded}
 
 

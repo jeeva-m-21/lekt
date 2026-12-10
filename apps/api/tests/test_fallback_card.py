@@ -89,14 +89,17 @@ async def test_basic_card_llm_call_caps_reasoning(monkeypatch) -> None:
         seen["read_timeout"] = request.extensions["timeout"]["read"]
         return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]})
 
-    monkeypatch.setattr(cg.httpx, "AsyncClient", lambda *a, **kw: real_client(*a, transport=httpx.MockTransport(handler), **kw))
-    client = cg.FireworksCardLLMClient(api_key="k", model="m", base_url="https://fw.test")
+    from app.services import llm_client
+
+    monkeypatch.setattr(llm_client.httpx, "AsyncClient", lambda *a, **kw: real_client(*a, transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(cg.settings, "llm_api_key", "k")
+    client = cg.CardLLMClient()
     try:
         await client.generate_card(system_prompt="s", schema={}, context={"paper_id": "p", "title": "t", "sections": []})
     except Exception:
         pass  # response parsing is not under test here
-    assert seen["payload"]["reasoning_effort"] == cg.settings.fireworks_reasoning_effort
-    assert seen["read_timeout"] == cg.settings.fireworks_timeout_seconds
+    assert seen["payload"]["reasoning_effort"] == cg.settings.llm_reasoning_effort
+    assert seen["read_timeout"] == cg.settings.llm_timeout_seconds
 
 
 # --- quality gate (2026-12-09: 28/82 prod cards were raw PDF text labelled "verified") ---------
