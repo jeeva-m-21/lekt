@@ -254,3 +254,29 @@ async def test_truncated_answer_is_reprompted_to_be_shorter(monkeypatch: pytest.
     assert attempts == 2 and verification.passed
     assert "cut off" in calls[1] and "shorter" in calls[1]
     assert trace[0]["outcome"] == "response_error" and "cut off" in trace[0]["error"]
+
+
+@pytest.mark.parametrize(
+    "value, baseline, kept",
+    [
+        ("21 seconds", "14 operations in prior work", None),  # real Muse Spark output: units differ
+        ("68.4", "61.2", "61.2"),
+        ("45%", "38%", "38%"),
+        ("2.4x faster", "1x", "1x"),
+        ("+2.34", "SigLIP 2", "SigLIP 2"),  # a named comparison method, no unit to clash
+        ("120 ms", "0.3 s", "0.3 s"),  # same quantity (time), different scale
+    ],
+)
+def test_metric_baseline_dropped_when_units_disagree(value: str, baseline: str, kept: str | None) -> None:
+    overlay = fpp.OverlayPayload.model_validate(
+        _overlay(metrics=[{"dataset": "d", "metric": "m", "value": value, "baseline": baseline}])
+    )
+    card, _ = fpp.build_grounded_card(overlay, _doc())
+    assert card["results"]["metrics"][0]["baseline"] == kept
+
+
+def test_prompt_handles_surveys_names_and_baselines() -> None:
+    p = fpp.SYSTEM_PROMPT_V2
+    assert "survey" in p.lower() and "takeaway" in p.lower()
+    assert "COCO" in p  # names of datasets/models/benchmarks are not expanded
+    assert "same unit" in p.lower()

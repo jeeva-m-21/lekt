@@ -17,6 +17,9 @@ COMMON_ACRONYMS = {
     "RGB", "3D", "2D", "FAQ", "OK", "PhD",
     # model names readers know by name, not by expansion
     "GPT", "BERT", "CLIP", "DINO", "T5", "VAE", "GAN", "GANs",
+    # datasets / benchmarks are names, not abbreviations: expanding them reads worse
+    "COCO", "MMLU", "GSM8K", "MATH", "VQA", "GQA", "CIFAR", "MNIST", "LAION", "SWE", "HELM", "ARC",
+    "BLEU", "ROUGE", "WMT", "GLUE", "KITTI", "LVIS", "ADE20K", "UCF101", "MSRVTT", "DROP", "BBH", "MBPP",
 }
 _LAYERS = ("problem", "method", "results", "limitations")
 _SENT_RE = re.compile(r"(?<=[.!?])\s+")
@@ -72,11 +75,20 @@ def card_fields(card: dict[str, Any]) -> list[tuple[str, str]]:
     return fields
 
 
+def _metric_names(card: dict[str, Any]) -> set[str]:
+    """Tokens the model itself listed as dataset names in results.metrics (XM3600, NQ, …)."""
+    names: set[str] = set()
+    for m in ((card.get("results") or {}).get("metrics") or []):
+        names.update(_TOKEN_RE.findall(str((m or {}).get("dataset") or "")))
+    return names
+
+
 def undefined_acronyms(card: dict[str, Any]) -> list[str]:
     text = " ".join(t for _, t in card_fields(card))
+    names = _metric_names(card)
     found: list[str] = []
     for tok in _TOKEN_RE.findall(text):
-        if tok in found or tok in COMMON_ACRONYMS or not _is_acronym(tok):
+        if tok in found or tok in COMMON_ACRONYMS or tok in names or not _is_acronym(tok):
             continue
         esc = re.escape(tok)
         if re.search(rf"\(\s*{esc}s?\b", text) or re.search(rf"\b{esc}\s*\(", text):

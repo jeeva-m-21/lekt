@@ -50,13 +50,19 @@ WRITING STYLE
 1. Write complete sentences with a subject and a verb. No fragments, no headline-ese, no "X: Y; Z" lists.
 2. One idea per sentence, at most 25 words per sentence.
 3. Spell out every acronym on first use in the card, e.g. "key-value (KV) cache". Only AI, ML, LLM, GPU, CPU,
-   API and NLP may stay unexplained.
+   API and NLP may stay unexplained. Names are not acronyms: keep model, dataset and benchmark names exactly
+   as the paper writes them (SigLIP 2, COCO, MMLU, ImageNet, Llama 3), never expand them.
 4. Prefer everyday words to jargon. When a technical term is unavoidable, add a short plain-English gloss.
 5. Lead with what changed and why it matters, then how. Give every number its comparison and unit
    ("2.4x faster than FlashAttention-3 on 128K-token prompts"), never a bare number.
 6. No math notation ($...$ or LaTeX) in the hook or in problem, method or limitation bullets: describe the
    idea in words. Results may cite numbers, never equations or matrices.
 7. No marketing language ("novel", "groundbreaking", "paves the way", "significantly"): be specific instead.
+8. Surveys, position papers and tutorials report no new experiments. For them, results_bullets are the
+   paper's main takeaways, written as the authors' conclusions ("The survey finds…", "The authors argue…"),
+   never as measured results; leave metrics empty unless the paper reports numbers.
+9. metrics: "baseline" is the same quantity for the comparison method, in the same unit as "value"
+   ("61.2" vs "68.4", "38%" vs "45%"). If the paper gives no comparable number, set baseline to null.
 
 FIELDS
 - hook_text: ONE plain-English sentence (at most 160 characters): what the paper achieved and why a reader should care.
@@ -235,6 +241,39 @@ def grounding_sections(doc: ParsedPaperDocument) -> list[dict[str, str]]:
     return out
 
 
+_UNIT_RE = re.compile(r"\d[\d.,]*\s*(%|[x×]|[A-Za-zµ]+)?")
+_UNIT_FAMILIES = {
+    "time": {"s", "sec", "secs", "second", "ms", "millisecond", "us", "µs", "microsecond", "ns", "nanosecond",
+             "min", "mins", "minute", "h", "hr", "hrs", "hour", "day"},
+    "ratio": {"x", "×", "times"},
+    "percent": {"%", "percent", "pp", "point"},
+    "bytes": {"b", "kb", "mb", "gb", "tb", "byte", "kib", "mib", "gib"},
+}
+
+
+def _unit(text: str) -> str | None:
+    m = _UNIT_RE.search(text or "")
+    if not m or not m.group(1):
+        return None
+    u = m.group(1).lower()
+    u = u[:-1] if len(u) > 3 and u.endswith("s") else u
+    for family, units in _UNIT_FAMILIES.items():
+        if u in units:
+            return family
+    return u
+
+
+def _sane_metric(m: OverlayMetric) -> dict[str, Any]:
+    """Drop a baseline whose unit can't be compared with the value (real output: "21 seconds" vs
+    "14 operations in prior work"); the grounding gate can't catch it since both numbers are quoted."""
+    d = m.model_dump()
+    if d.get("baseline"):
+        vu, bu = _unit(d["value"]), _unit(d["baseline"])
+        if vu and bu and vu != bu:
+            d["baseline"] = None
+    return d
+
+
 def _layer(bullets: list[OverlayBullet]) -> dict[str, Any]:
     top = bullets[:3]
     return {
@@ -265,7 +304,7 @@ def build_grounded_card(
         "method": _layer(overlay.method_bullets),
         "results": {
             **_layer(overlay.results_bullets),
-            "metrics": [m.model_dump() for m in overlay.metrics[:4]],
+            "metrics": [_sane_metric(m) for m in overlay.metrics[:4]],
         },
         "limitations": _layer(overlay.limitations_bullets),
         "audio_script": overlay.audio_script or overlay.hook_text,

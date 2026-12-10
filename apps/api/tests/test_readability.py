@@ -168,3 +168,19 @@ def test_model_and_benchmark_names_are_not_jargon_acronyms() -> None:
     assert undefined_acronyms(card) == []
     # genuine all-caps jargon is still flagged
     assert undefined_acronyms(_card("The FID drops from 12.1 to 9.4 on the VGIF benchmark set.")) == ["FID", "VGIF"]
+
+
+def test_dataset_and_benchmark_names_are_not_undefined_acronyms() -> None:
+    """Muse Spark run (2026-12-11): the lint demanded expansions for names like COCO, so a re-prompt
+    produced "sigmoid language-image pretraining version 2" for SigLIP 2. Names stay names."""
+    card = _card(
+        GOOD_HOOK,
+        results="Recall at one rises by six points on COCO and by two points on MMLU and GSM8K.",
+    )
+    assert undefined_acronyms(card) == []
+    # names the model listed as metric datasets count as names too
+    card = _card(GOOD_HOOK, results="Accuracy rises by four points on XM3600.")
+    card["results"]["metrics"] = [{"dataset": "XM3600", "metric": "Recall@1", "value": "+4"}]
+    assert undefined_acronyms(card) == []
+    # real jargon is still flagged
+    assert undefined_acronyms(_card(GOOD_HOOK, method="The KV cache is compressed per head.")) == ["KV"]
