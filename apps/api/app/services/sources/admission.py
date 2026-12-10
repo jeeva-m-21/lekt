@@ -25,7 +25,7 @@ import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from app.services.arxiv_harvester import HarvestedPaper
 from app.services.sources.openalex import OpenAlexSignal, fetch_openalex_signals
@@ -39,6 +39,11 @@ MIN_INTEREST = 0.1  # below this a paper is off-scope (semantic interest is cont
 SEMANTIC_MIN = 0.5  # reranker relevance below this is noise, not interest
 MAX_LIKED_TITLES = 25
 RERANK_CONCURRENCY = 4
+# Budget guard (the owner's cap is $1-3/month on Fireworks): rerank only the recent corpus,
+# best community signal first, against a few queries. Tokens ≈ queries × docs × ~200.
+RERANK_WINDOW_DAYS = 10
+RERANK_MAX_DOCS = 150
+RERANK_MAX_QUERIES = 3
 _COMMUNITY_SCALE = math.log1p(100)
 _H_SCALE = math.log1p(50)
 _CITE_SCALE = math.log1p(50)
@@ -228,10 +233,15 @@ async def semantic_interest(
     records: list[HarvestedPaper],
     profile: InterestProfile,
     api_key: str | None,
+    today: date | None = None,
 ) -> dict[str, float] | None:
     """arxiv_id → max reranker relevance over interest_queries(). None when unconfigured or failing
-    (the gate then behaves exactly as without the reranker)."""
-    queries = interest_queries(profile)
+    (the gate then behaves exactly as without the reranker). Only papers from the last
+    RERANK_WINDOW_DAYS are scored (capped); older ones simply get no semantic term."""
+    today = today or datetime.now(timezone.utc).date()
+    cutoff = today - timedelta(days=RERANK_WINDOW_DAYS)
+    queries = interest_queries(profile)[:RERANK_MAX_QUERIES]
+    records = sorted((r for r in records if r.published_at >= cutoff), key=lambda r: -r.upvotes)[:RERANK_MAX_DOCS]
     if not api_key or not records or not queries:
         return None
     docs = [_doc(r) for r in records]

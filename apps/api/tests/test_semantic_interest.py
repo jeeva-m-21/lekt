@@ -17,7 +17,7 @@ from app.services.sources.reranker import rerank_scores
 
 def _paper(aid: str, title: str, cats: list[str]) -> HarvestedPaper:
     return HarvestedPaper(arxiv_id=aid, title=title, abstract="", authors=[{"name": "X"}],
-                          categories=cats, published_at=date(2026, 12, 1), source="arxiv")
+                          categories=cats, published_at=date.today(), source="arxiv")
 
 
 def _reranker(scores_by_doc: dict[str, float], seen: list[dict]) -> httpx.MockTransport:
@@ -108,3 +108,47 @@ async def test_admit_records_calls_reranker_when_configured(monkeypatch: pytest.
         profile, threshold=0.45, reranker_api_key="k",
     )
     assert {d.arxiv_id: d.outcome for d in result.decisions} == {"r": "admit", "x": "reject"}
+
+
+async def test_reranker_only_sees_last_10_days_and_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Budget guard ($1-3/month): only papers published in the last 10 days are reranked, at most
+    RERANK_MAX_DOCS of them against at most RERANK_MAX_QUERIES queries. Older papers get no semantic score."""
+    calls: list[tuple[str, list[str]]] = []
+
+    async def fake_rerank(query, docs, **kw):
+        calls.append((query, list(docs)))
+        return [0.9] * len(docs)
+
+    monkeypatch.setattr(admission, "rerank_scores", fake_rerank)
+    today = date(2026, 12, 11)
+    fresh = [
+        HarvestedPaper(arxiv_id=f"f{i}", title=f"Fresh {i}", abstract="", authors=[], categories=["cs.LG"],
+                       published_at=date(2026, 12, 5), source="arxiv", upvotes=i)
+        for i in range(admission.RERANK_MAX_DOCS + 20)
+    ]
+    old = HarvestedPaper(arxiv_id="old", title="Old", abstract="", authors=[], categories=["cs.LG"],
+                         published_at=date(2026, 11, 20), source="arxiv", upvotes=999)
+    edge = HarvestedPaper(arxiv_id="edge", title="Edge", abstract="", authors=[], categories=["cs.LG"],
+                          published_at=date(2026, 12, 1), source="arxiv", upvotes=999)
+    profile = InterestProfile(category_weights={"cs.LG": 0.5},
+                              focus_queries=["q1", "q2", "q3", "q4", "q5"], liked_titles=["T"])
+
+    scores = await admission.semantic_interest([old, edge, *fresh], profile, api_key="k", today=today)
+
+    assert len(calls) == admission.RERANK_MAX_QUERIES == 3
+    assert all(len(docs) == admission.RERANK_MAX_DOCS for _, docs in calls)
+    assert scores is not None and "old" not in scores
+    assert "edge" in scores  # exactly 10 days old still counts
+    # the most-upvoted fresh papers win the capped slots
+    assert f"f{admission.RERANK_MAX_DOCS + 19}" in scores and "f0" not in scores
+
+
+async def test_reranker_skipped_when_nothing_is_recent(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_rerank(query, docs, **kw):
+        raise AssertionError("no paid call expected")
+
+    monkeypatch.setattr(admission, "rerank_scores", fake_rerank)
+    profile = InterestProfile(category_weights={"cs.LG": 0.5}, focus_queries=["q"])
+    old = HarvestedPaper(arxiv_id="o", title="Old", abstract="", authors=[], categories=["cs.LG"],
+                         published_at=date(2026, 11, 1), source="arxiv")
+    assert await admission.semantic_interest([old], profile, api_key="k", today=date(2026, 12, 11)) is None
