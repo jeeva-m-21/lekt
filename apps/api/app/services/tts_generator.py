@@ -1,34 +1,16 @@
-"""Curated 2-speaker researcher dialogue (Fireworks minimax) + fast parallel edge-tts MP3 synthesizer."""
+"""2-speaker dialogue (stored script or card template, no LLM) + fast parallel edge-tts MP3 synthesizer."""
 
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 from pathlib import Path
 
 import edge_tts
-import httpx
-
-from app.config import settings
 
 AUDIO_CACHE_DIR = Path(__file__).resolve().parents[2] / "audio_cache"
 VOICE_HOST = "en-US-AvaNeural"
 VOICE_EXPERT = "en-US-AndrewNeural"
-
-DIALOGUE_SYSTEM_PROMPT = """You write a sharp, natural 60-second spoken dialogue between two researchers:
-- "host": curious technical interviewer who asks pointed questions (including "what's the catch or limitation?")
-- "expert": calm domain researcher explaining the mechanism and evidence clearly
-
-STRICT SPEECH RULES:
-1. Total length: 6 to 8 short turns, ~140 to 180 words total.
-2. Write ONLY for the ear:
-   - Spell out math/symbols in plain words (e.g. "O of n squared", "L-P norm", "K-V cache").
-   - NEVER include bracketed citations like [1] or LaTeX $...$ syntax.
-   - NEVER use marketing hype ("groundbreaking", "paves the way", "novel framework").
-3. Cover: (a) what changed, (b) the actual mechanism, (c) one concrete result or number, (d) the real limitation.
-Return ONLY valid JSON: {"turns": [{"speaker": "host" | "expert", "text": "..."}]}"""
-
 
 def parse_dialogue_script(script: str | None) -> list[dict[str, str]]:
     """Parse stored 'Host: ...\\nResearcher: ...' script into dialogue turns without calling an LLM."""
@@ -97,63 +79,12 @@ async def generate_dialogue_turns(
     limitations_bullets: list[dict],
     existing_script: str | None = None,
 ) -> list[dict[str, str]]:
-    """Use stored audio_script when available; otherwise generate via Fireworks with a tight 10s timeout."""
+    """Stored audio_script when available, else a card-based template. Never calls an LLM: this runs
+    on the public audio endpoint, so an LLM call here would be a paid call per request. Better
+    scripts belong in the ingest (stored as audio_script)."""
     cached_turns = parse_dialogue_script(existing_script)
     if cached_turns:
         return cached_turns
-
-    if not settings.fireworks_api_key:
-        return _build_instant_turns(title, hook_text, method_bullets, limitations_bullets)
-
-    payload_context = {
-        "title": title,
-        "hook": hook_text,
-        "problem": problem_bullets[:2],
-        "method": method_bullets[:2],
-        "results": results_bullets[:2],
-        "limitations": limitations_bullets[:2],
-    }
-
-    url = f"{settings.fireworks_base_url.rstrip('/')}/chat/completions"
-    headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {settings.fireworks_api_key}",
-    }
-    body = {
-        "model": settings.fireworks_llm_model,
-        "max_tokens": 1024,
-        "temperature": 0.4,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": DIALOGUE_SYSTEM_PROMPT},
-            {"role": "user", "content": json.dumps(payload_context, ensure_ascii=False)},
-        ],
-    }
-
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(url, headers=headers, json=body)
-            resp.raise_for_status()
-            msg = resp.json()["choices"][0]["message"]
-            raw = msg.get("content") or ""
-        if not raw.strip():
-            raise ValueError("Empty content from Fireworks")
-        cleaned = re.sub(r"^```json\s*|\s*```$", "", raw.strip())
-        parsed = json.loads(cleaned)
-        turns = parsed.get("turns", [])
-        valid = [
-            {
-                "speaker": "host" if t.get("speaker") == "host" else "expert",
-                "text": re.sub(r"\s+", " ", str(t.get("text", ""))).strip(),
-            }
-            for t in turns
-            if isinstance(t, dict) and str(t.get("text", "")).strip()
-        ]
-        if valid:
-            return valid
-    except Exception:
-        pass
 
     return _build_instant_turns(title, hook_text, method_bullets, limitations_bullets)
 
