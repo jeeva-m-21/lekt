@@ -16,6 +16,10 @@ on:
         description: "Harvest sources + run admission (reranker) first"
         required: false
         default: "true"
+      regenerate:
+        description: "Comma-separated arXiv IDs to rewrite with the current prompt (only replaced if the new card is fully grounded); skips harvest + new cards"
+        required: false
+        default: ""
 
 concurrency:
   group: ingest
@@ -55,6 +59,7 @@ jobs:
           DB_FALLBACK_TO_MOCK: "false"
           STANDALONE_DEV_MODE: "false"
           MAX_CARDS: ${{ github.event.inputs.max_cards || '2' }}
+          REGENERATE: ${{ github.event.inputs.regenerate || '' }}
           HARVEST: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.harvest || github.event.schedule == '0 6 * * *' }}
         run: |
           python - <<'PY'
@@ -74,22 +79,33 @@ jobs:
               from app.database import engine
               print("Database host:", engine.url.host)  # host only, never credentials
               async with async_session_factory() as db:
-                  harvest_stats = await harvest_and_generate_cards(db, max_cards=max_cards, harvest=harvest)
-                  print("Harvest stats:", harvest_stats)
+                  regenerate = [s.strip() for s in os.environ.get("REGENERATE", "").split(",") if s.strip()]
+                  repair_stats = {}
+                  if regenerate:
+                      # Rewrite existing cards with the current prompt; nothing else runs.
+                      print("Regenerating:", regenerate)
+                      rows = (await db.execute(
+                          sa.select(Paper, PaperCard)
+                          .join(PaperCard, PaperCard.paper_id == Paper.id)
+                          .where(Paper.arxiv_id.in_(regenerate))
+                      )).all()
+                  else:
+                      harvest_stats = await harvest_and_generate_cards(db, max_cards=max_cards, harvest=harvest)
+                      print("Harvest stats:", harvest_stats)
 
-                  # Cards that aren't fit to show (raw PDF text from the old fallback) → clean
-                  # abstract summary now; they stay queued for the grounded LLM card below.
-                  from app.services.card_repair import repair_unfit_cards
-                  repair_stats = await repair_unfit_cards(db, include_llm=True)
-                  print("Card repair:", repair_stats)
+                      # Cards that aren't fit to show (raw PDF text from the old fallback) → clean
+                      # abstract summary now; they stay queued for the grounded LLM card below.
+                      from app.services.card_repair import repair_unfit_cards
+                      repair_stats = await repair_unfit_cards(db, include_llm=True)
+                      print("Card repair:", repair_stats)
 
-                  rows = (await db.execute(
-                      sa.select(Paper, PaperCard)
-                      .join(PaperCard, PaperCard.paper_id == Paper.id)
-                      .where(PaperCard.full_document.is_(None))
-                      .order_by(Paper.published_at.desc(), Paper.ingested_at.desc())
-                      .limit(max_cards)
-                  )).all()
+                      rows = (await db.execute(
+                          sa.select(Paper, PaperCard)
+                          .join(PaperCard, PaperCard.paper_id == Paper.id)
+                          .where(PaperCard.full_document.is_(None))
+                          .order_by(Paper.published_at.desc(), Paper.ingested_at.desc())
+                          .limit(max_cards)
+                      )).all()
 
                   sem = asyncio.Semaphore(4)
 
@@ -114,6 +130,10 @@ jobs:
                           print(f"Skipped {paper.arxiv_id}: {type(exc).__name__}: {exc}")
                           continue
                       if not result:
+                          print(f"No full text for {paper.arxiv_id} yet; kept its basic card")
+                          continue
+                      if regenerate and result["verification_status"] not in ("verified", "repaired"):
+                          print(f"Kept old card for {paper.arxiv_id}: new one was {result['verification_status']}")
                           continue
                       try:
                           card.hook = result["hook"]
