@@ -42,15 +42,15 @@ _GROUNDING_RULE = """GROUNDING (mandatory): hook_evidence and EVERY problem/meth
 Never paraphrase inside "quote". Every number you write in hook_text, results bullets, or audio_script must appear in a quoted section.
 If the paper does not support a claim, leave the claim out."""
 
-SYSTEM_PROMPT_V2 = """You are the editor of a research digest. Readers are smart engineers and researchers who are NOT
-specialists in this paper's subfield and decide in seconds whether to read on. Explain what the paper did
-and why it matters in clear, plain English, without losing precision.
+SYSTEM_PROMPT_V2 = """You are the editor of a research digest for professionals: ML researchers and engineers who know the
+field broadly but not this paper's subfield. They want the substance: what exactly was done, on which data,
+against which baselines, with what numbers, and where it breaks. Write it in clear, plain English, without
+losing precision or detail. Plain does not mean short: a professional should be able to decide whether to use,
+cite or reproduce the work from the card alone.
 
 WRITING STYLE
-Write for a busy, curious reader from outside this field, reading on a phone. After one pass they should be
-able to explain the paper to a friend. If a sentence needs re-reading, rewrite it.
 1. Write complete sentences with a subject and a verb. No fragments, no headline-ese, no "X: Y; Z" lists.
-2. One idea per sentence, at most 20 words per sentence. Use active voice: "the model skips frames", not
+2. One idea per sentence, at most 25 words per sentence. Use active voice: "the model skips frames", not
    "frame skipping is performed". Prefer verbs to stacked nouns ("attention-based token selection mechanism").
 3. Spell out every acronym on first use in the card, e.g. "key-value (KV) cache". Only AI, ML, LLM, GPU, CPU,
    API and NLP may stay unexplained. Names are not acronyms: keep model, dataset and benchmark names exactly
@@ -69,14 +69,27 @@ able to explain the paper to a friend. If a sentence needs re-reading, rewrite i
 9. metrics: "baseline" is the same quantity for the comparison method, in the same unit as "value"
    ("61.2" vs "68.4", "38%" vs "45%"). If the paper gives no comparable number, set baseline to null.
 
+DEPTH (what each part must contain)
+- problem_bullets: exactly 3 bullets. The gap, why existing approaches fall short (name them), and why it matters now.
+- method_bullets: exactly 3 bullets. The actual mechanism and its key design choices: architecture, training
+  data and scale, objective, what is new versus prior work. Concrete enough that an engineer could sketch it.
+- results_bullets: exactly 3 bullets. The headline result with its dataset and baseline; a second result
+  (another benchmark, scale, speed or cost); and an ablation or analysis that shows what drives the gain.
+- limitations_bullets: exactly 3 bullets. Limits the authors state, plus what the evaluation leaves untested
+  (data, scale, settings), each grounded in the paper.
+- Each bullet: 2-3 sentences with specifics (names, sizes, numbers), never a vague restatement.
+- metrics: up to 4 of the most important numbers.
+- If the paper truly has less to say for a part, give 2 bullets rather than inventing one.
+
 FIELDS
 - hook_text: ONE plain-English sentence (at most 160 characters): what the paper achieved and why a reader should care.
+- abstract_compact: 3-4 sentences: the problem, the approach, the main result with its number, the main caveat.
 - lead: 2-4 plain words naming the point, e.g. "Faster long prompts".
-- bullet text: 1-2 sentences.
-- section_guides: for EACH provided section_id, 2-3 points of 1-2 sentences each, same plain style; inline $LaTeX$
-  is allowed here only where an equation is essential.
+- section_guides: for EACH provided section_id, 3-5 points of 2-4 sentences each: the section's key ideas, setup,
+  numbers and design choices, same plain style; inline $LaTeX$ is allowed here only where an equation is essential.
 - figure_reasons: choose the figures that explain the architecture, intuition or results; one sentence each.
-- glossary: 4-8 domain terms (term, plain-English definition, how this paper uses it).
+- glossary: 6-10 domain terms (term, plain-English definition, how this paper uses it).
+- audio_script: about 120 spoken words: what changed, how it works, the key number, the main catch.
 
 EXAMPLES
 Bad hook:  "MSA2: 4x smaller KV cache than M3; 4.48x prefill TFLOP/s vs MSA"
@@ -101,11 +114,13 @@ def system_prompt() -> str:
 
 def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
     sec_summaries = []
-    for sec in doc.sections[:10]:
+    # Muse Spark input is cheap ($0.10/M tokens): ~4k chars x 14 sections ≈ 15k tokens ≈ $0.0015 per call.
+    # The old 1,400-char excerpts starved the model of the details professionals want.
+    for sec in doc.sections[:14]:
         paras = [
             b["text"] for b in sec.original_blocks if b.get("type") == "paragraph"
         ]
-        excerpt = " ".join(paras)[:1400]
+        excerpt = " ".join(paras)[:4000]
         sec_summaries.append(
             {
                 "section_id": sec.id,
@@ -127,19 +142,19 @@ def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
         ),
         "impact_badge": "string (short metric or topic tag, <= 24 chars)",
         "scope_tags": ["string"],
-        "abstract_compact": "string (2 crisp sentences)",
+        "abstract_compact": "string (3-4 sentences)",
         "hook_evidence": {"section_id": "sec-3", "quote": "verbatim sentence fragment"},
-        "problem_bullets": [{"lead": "string", "text": "string", "chips": ["string"], "evidence": {"section_id": "sec-1", "quote": "verbatim"}}],
-        "method_bullets": [{"lead": "string", "text": "string", "chips": ["string"], "evidence": {"section_id": "sec-2", "quote": "verbatim"}}],
-        "results_bullets": [{"lead": "string", "text": "string", "chips": ["string"], "evidence": {"section_id": "sec-4", "quote": "verbatim"}}],
+        "problem_bullets": [{"lead": "string", "text": "string (2-3 sentences with specifics)", "chips": ["string"], "evidence": {"section_id": "sec-1", "quote": "verbatim"}}],
+        "method_bullets": [{"lead": "string", "text": "string (2-3 sentences with specifics)", "chips": ["string"], "evidence": {"section_id": "sec-2", "quote": "verbatim"}}],
+        "results_bullets": [{"lead": "string", "text": "string (2-3 sentences with specifics)", "chips": ["string"], "evidence": {"section_id": "sec-4", "quote": "verbatim"}}],
         "metrics": [{"dataset": "string", "metric": "string", "value": "string", "baseline": "string"}],
-        "limitations_bullets": [{"lead": "string", "text": "string", "chips": ["string"], "evidence": {"section_id": "sec-5", "quote": "verbatim"}}],
-        "audio_script": "string (~80 words spoken brief)",
+        "limitations_bullets": [{"lead": "string", "text": "string (2-3 sentences with specifics)", "chips": ["string"], "evidence": {"section_id": "sec-5", "quote": "verbatim"}}],
+        "audio_script": "string (~120 spoken words)",
         "section_guides": [
             {
                 "section_id": "sec-1",
                 "compact_lead": "1-line subtitle",
-                "compact_bullets": [{"lead": "string", "text": "string (2-3 clear sentences with concrete detail and inline $LaTeX$ if relevant)"}],
+                "compact_bullets": [{"lead": "string", "text": "string (2-4 clear sentences with concrete detail and inline $LaTeX$ if relevant)"}],
                 "compact_figure_ids": ["fig-1"],
             }
         ],

@@ -282,7 +282,21 @@ def test_prompt_handles_surveys_names_and_baselines() -> None:
     assert "same unit" in p.lower()
 
 
-def test_prompt_targets_a_non_specialist_reader() -> None:
+def test_prompt_asks_for_professional_depth_in_plain_language() -> None:
+    """Muse Spark cards (2026-12-11) had 6-7 bullets / ~150 words vs 12 / ~330 from the previous model:
+    the prompt never fixed the count and asked for phone-sized brevity. Professionals want substance."""
     p = fpp.SYSTEM_PROMPT_V2
-    assert "at most 20 words" in p and "active voice" in p.lower()
-    assert "analogy" in p.lower() and "everyday terms" in p.lower()
+    assert "exactly 3 bullets" in p.lower()
+    assert "baseline" in p.lower() and "dataset" in p.lower()
+    assert "active voice" in p.lower() and "analogy" in p.lower()
+    assert "phone" not in p.lower() and "at most 20 words" not in p
+    assert "3-5 points" in p
+
+
+def test_user_prompt_gives_the_model_enough_paper_text() -> None:
+    doc = _doc()
+    long = "word " * 2000
+    for sec in doc.sections:
+        sec.original_blocks = [{"type": "paragraph", "text": long}]
+    prompt = fpp._build_user_prompt("T", doc)
+    assert ("word " * 700) in prompt  # far more than the old 1400-char excerpt per section
