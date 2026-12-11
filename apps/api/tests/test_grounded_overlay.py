@@ -5,6 +5,7 @@ cited text; malformed JSON is retried; ungrounded cards are re-prompted, then fl
 silently labelled "verified").
 """
 
+import json
 from typing import Any
 
 import pytest
@@ -300,3 +301,74 @@ def test_user_prompt_gives_the_model_enough_paper_text() -> None:
         sec.original_blocks = [{"type": "paragraph", "text": long}]
     prompt = fpp._build_user_prompt("T", doc)
     assert ("word " * 700) in prompt  # far more than the old 1400-char excerpt per section
+
+
+def _three(layer_bullet: dict[str, Any]) -> list[dict[str, Any]]:
+    return [layer_bullet, dict(layer_bullet, lead="Again"), dict(layer_bullet, lead="Once more")]
+
+
+async def test_a_few_ungrounded_bullets_are_dropped_not_the_whole_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Real run 2612.14240: 24/26 claims grounded, yet the whole 12-bullet card was flagged as a fallback
+    # and stored WITH the 2 unverified claims. Dropping exactly those bullets leaves a fully verified card.
+    good = _overlay()
+    bad = _overlay(
+        problem_bullets=_three(good["problem_bullets"][0]),
+        method_bullets=_three(good["method_bullets"][0])[:2]
+        + [_bullet("Loss", "Losses are averaged per route.", "sec-2", "We average losses over tokens within each route")],
+        results_bullets=_three(good["results_bullets"][0])[:2]
+        + [_bullet("Recall", "Recall reaches 99.6 on the probe set.", "sec-3", RESULT_QUOTE)],
+        limitations_bullets=_three(good["limitations_bullets"][0]),
+    )
+
+    async def fake_llm(title: str, doc: ParsedPaperDocument, feedback: str | None = None) -> dict[str, Any]:
+        return bad
+
+    monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
+    overlay, verification, attempts = await fpp.generate_grounded_overlay("T", _doc())
+
+    assert verification.passed, verification.ungrounded_claims
+    assert verification.status == "repaired"
+    assert [len(overlay.problem_bullets), len(overlay.method_bullets),
+            len(overlay.results_bullets), len(overlay.limitations_bullets)] == [3, 2, 2, 3]
+    card, rebuilt = fpp.build_grounded_card(overlay, _doc(), was_repaired=True)
+    assert rebuilt.passed  # the pipeline rebuilds from the returned overlay: it must still pass
+    assert "99.6" not in json.dumps(card)
+
+
+async def test_pruning_never_leaves_a_layer_with_fewer_than_two_bullets(monkeypatch: pytest.MonkeyPatch) -> None:
+    good = _overlay()
+    bad = _overlay(
+        results_bullets=[
+            good["results_bullets"][0],
+            _bullet("Recall", "Recall reaches 99.6 on the probe set.", "sec-3", RESULT_QUOTE),
+        ],
+    )
+
+    async def fake_llm(title: str, doc: ParsedPaperDocument, feedback: str | None = None) -> dict[str, Any]:
+        return bad
+
+    monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
+    overlay, verification, _ = await fpp.generate_grounded_overlay("T", _doc())
+
+    assert not verification.passed
+    assert verification.status == "abstract_only_fallback"
+    assert len(overlay.results_bullets) == 2
+
+
+async def test_ungrounded_hook_cannot_be_pruned_away(monkeypatch: pytest.MonkeyPatch) -> None:
+    good = _overlay()
+    bad = _overlay(
+        hook_text="Routing lifts exact match to 91.7",
+        problem_bullets=_three(good["problem_bullets"][0]),
+        method_bullets=_three(good["method_bullets"][0]),
+        results_bullets=_three(good["results_bullets"][0]),
+        limitations_bullets=_three(good["limitations_bullets"][0]),
+    )
+
+    async def fake_llm(title: str, doc: ParsedPaperDocument, feedback: str | None = None) -> dict[str, Any]:
+        return bad
+
+    monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
+    _, verification, _ = await fpp.generate_grounded_overlay("T", _doc())
+
+    assert not verification.passed

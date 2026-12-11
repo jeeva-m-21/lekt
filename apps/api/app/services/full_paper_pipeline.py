@@ -414,7 +414,44 @@ async def generate_grounded_overlay(
 
     if best is None:
         return None, None, attempts
+    if not best[1].passed:
+        pruned = prune_ungrounded_bullets(best[0], doc)
+        if pruned is not None:
+            return pruned[0], pruned[1], attempts
     return best[0], best[1], attempts
+
+
+_BULLET_FIELDS = ("problem_bullets", "method_bullets", "results_bullets", "limitations_bullets")
+MIN_BULLETS_AFTER_PRUNE = 2
+
+
+def prune_ungrounded_bullets(
+    overlay: OverlayPayload, doc: ParsedPaperDocument
+) -> tuple[OverlayPayload, VerificationResult] | None:
+    """Drop the individual bullets that fail grounding, keeping ≥2 per layer.
+
+    A 12-bullet card with 2 unverified claims was otherwise flagged whole and stored *with* those
+    claims. The unchanged verifier re-checks the trimmed card; it's only returned if fully grounded.
+    The hook and audio script can't be pruned, so an ungrounded hook still fails the card.
+    """
+    current = overlay.model_copy(update={f: getattr(overlay, f)[:3] for f in _BULLET_FIELDS})
+    verification = build_grounded_card(current, doc, was_repaired=True)[1]
+    while not verification.passed:
+        step: tuple[OverlayPayload, VerificationResult] | None = None
+        for field in _BULLET_FIELDS:
+            bullets = getattr(current, field)
+            if len(bullets) <= MIN_BULLETS_AFTER_PRUNE:
+                continue
+            for i in range(len(bullets)):
+                candidate = current.model_copy(update={field: bullets[:i] + bullets[i + 1:]})
+                cv = build_grounded_card(candidate, doc, was_repaired=True)[1]
+                bar = step[1] if step else verification
+                if len(cv.ungrounded_claims) < len(bar.ungrounded_claims):
+                    step = (candidate, cv)
+        if step is None:
+            return None
+        current, verification = step
+    return current, verification
 
 
 async def process_paper_full_pipeline(
