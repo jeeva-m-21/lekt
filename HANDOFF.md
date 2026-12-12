@@ -1,77 +1,48 @@
 # HANDOFF — state of work
 
-**Last updated:** 2026-12-09 (observability + QA fixes committed locally, not yet pushed). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
+**Last updated:** 2026-12-12 (code-review + feed-quality fixes pushed; Android client not yet updated). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
 
 This file is the only place for in-flight state. Keep it short and current, and rewrite it at the end of every session using the template at the bottom:
 - move finished items into "Recently shipped", with evidence;
 - drop anything older than a few weeks (git history keeps it).
 
----
 
 ## Current state
 
 | | |
 | :-- | :-- |
-| `master` | in sync with `origin/master` and deployed. Working tree clean (`apps/mobile/android/` is ignored build output). |
-| API (Render) | live. `/health` reported `0c5f1bc`; later commits touched only docs and the app version. DB is Supabase Ohio `koiaopozholldkmknwda`. |
-| Web (Vercel) | live at https://lekt.jeeva.website |
-| Android | **v0.5.0** (versionCode 5), signed release `lekt-v0.5.0.apk` published 2026-12-09 |
-| Live feed | 90 papers with cards. 0 fail the card quality gate (checked against `card_quality_issues` on all 90) |
-| Tests | API 165 passed (DB tests included with `LEKT_TEST_DATABASE_URL`), mobile 29/29, all typechecks clean |
+| `master` | pushed 2026-12-12 with the review fixes below. Render runs migration **0008** at boot (additive: new columns + a wider CHECK; no rows rewritten). |
+| Tests | API 221 passed / 6 skipped (227 with `LEKT_TEST_DATABASE_URL`), mobile 36/36, web + mobile + shared typechecks clean, `VERCEL=1 next build` OK. Migration 0008 up/down/up on local Postgres. |
+| Android | **v0.5.3 installed builds are now behind the API** (see Open). |
+| Not verified | Web UI not checked in a browser this session (no Playwright run); live deploy not checked yet. |
 
-## Recently shipped (2026-12-09, with evidence)
+## Recently shipped (2026-12-12, from the external code review + feed-quality report)
 
-1. **Feed quality.** 28 of 82 prod cards were raw PDF text labelled "verified" (the LLM step had failed silently).
-   - Built: the card quality gate (`card_quality.py`), the `summary` status (migration 0005), card repair (`card_repair.py`), and a grounded-rate check that fails the ingest.
-   - Ingest run 48298820030: repaired 29 cards; 10 of 10 LLM upgrades grounded.
-2. **Misformatted cards removed.**
-   - Repair now deletes unfixable cards and LLM cards that fail the gate (the paper is re-queued).
-   - The harvest never stores an unfit card.
-   - New `repair-cards.yml` (no LLM). Run 48301255779 deleted 2 cards (TabPFN and STIED, hooks over 260 characters).
-3. **Newest-first feed.** All Papers "relevance" is now a hot score (`stream_feed.hot_score`, mirrored in SQL). Live: the top 10 are all from 7–8 December, and the 2020 paper is last.
-4. **README "In numbers" + "Performance & caching".** Measured against production:
-   - paper reads: 31.9 → 7.9 ms p50, a miss vs a Redis hit;
-   - search: 49.5 → 9.5 ms p50, miss vs hit;
-   - ranked feed (not cached): 39.2 ms p50.
-5. **Removed:** Dependabot (owner request) and the "Verified against the paper" UI line.
-6. **Observability.** Sentry (projects `lekt-api`, `lekt-web`) with errors, tracing, logs and replay on error only, no user info collected, session-token scrubbing on web. Vercel Web Analytics + Speed Insights.
-   - Verified locally against real Sentry: test errors from the API, a web route handler and a browser click all arrived (LEKT-API-1, LEKT-WEB-1, LEKT-WEB-2; since resolved, triggers removed). API frames readable; web client frames minified until source maps upload.
-   - `make check` green (API 166 passed).
-7. **QA-report fixes** (an external no-browser review of the live site):
-   - Wrong years: arXiv OAI misdates re-ingested old papers. Clamp by arXiv-ID month in every source and the merge; migration 0006 fixes stored rows (local dry run: 440 of 1,346 papers, 120 of them pre-2026; 1906.07774 → 2019-06-01).
-   - Fake "12 min / 58 s" on every card: real read time from `papers.word_count` (migration 0007 backfills from full_document; local: 30 papers, median ~5k words), hidden when unknown; audio length from the script.
-   - Garbled compact abstract (lead labels glued into sentences) and a stray "." under display math, fixed.
-   - Counts disagreed ("15 papers" was the page size): header and sidebar now show the real total, or "—" while loading. No "0 citations" or "2025" fallbacks.
-   - Contrast: muted text #706A62 (light) / #908984 (dark), WCAG AA on every background (web + shared mobile tokens).
-   - Touch: 44 px buttons on coarse pointers, hover-only controls always visible on touch.
-   - Verified: API 179 tests with DB, `make check` green, Playwright screenshots of feed (desktop + 390 px) and reader ("2023 · 59 min read").
-8. **Android v0.5.0**: streams, source chips, sort, infinite scroll, clean cards. Not yet opened on a device.
+Source: the owner's `lekt-review-fixes.patch` (applied as-is: collection takeover S1, unknown-paper batches S4, cross-user taste S5/S6, size limits S13, F2/F3/F7, atomic audio) plus:
+
+1. **Auth.** Every token has `typ` (`session`/`guest`/`oauth_state`/`app_code`); an OAuth state can't be used as a session or vice versa. Web sign-in sends a random `client_state`, the callback rejects a mismatch (login CSRF, S7). `lekt://` redirects now require a PKCE `code_challenge` and get a 2-minute one-time code, exchanged at `POST /v1/auth/app/exchange` (S8). Callback rejects `//host` return paths.
+2. **No more shared anonymous account (S2).** Tokenless writes get 401; tokenless per-user reads are empty. Signed-out browsers get a per-device guest JWT (`POST /v1/auth/guest`, no DB row until first write). `POST /v1/auth/merge-guest` moves guest data into the account on sign-in (DB test covers it).
+3. **No fake successes (S3, R5).** `db_fallback_to_mock` now defaults to **false**; a global handler turns DB errors into 503 + Retry-After, so clients keep their retry queues and mock cards are never served as the feed. Local `.env` still opts in.
+4. **Rate limit (S11)**, measured on prod: a spoofed `cf-connecting-ip` gets 403 from Cloudflare (safe), but a rotating `true-client-ip` walked past the 20/min auth limit. Key is now `cf-connecting-ip`, else the last X-Forwarded-For hop. Audio has its own 10/min limit + a per-paper synthesis lock (S10).
+5. **Sync.** Saved (`save`) and Queue (`bookmark`) are separate (`saved` flag in `paper_states`, F5); incremental `/sync/delta` replays only papers touched since the cursor (R2); in-memory stores no longer written on the DB path (R1). Web: fetch-based authenticated SSE (S9), full sync on load and on sign-in with server-clock cursor (F4), applies collections/items/streams from the delta.
+6. **Collections (F1, F6).** `DELETE /v1/collections/{id}` and `/items/{paper_id}` (soft delete). Web creates collections with UUIDs on the server, migrates old slug collections (and their papers/notes/tags) once, removes items when unticked.
+7. **Shared helpers (Q3):** `app/db_common.py` replaces 4 copies of `_ensure_user`/`_normalize_ts`/`_utcnow`. `/papers/{id}` and `/audio` work without a DB (F9). Fallback-hash stream embeddings are flagged and re-embedded on next read (R3).
+8. **Feed quality.** Root cause of stuck fallback cards found in run logs: each run made 2 new basic cards then upgraded the 2 *newest*, i.e. the same 2, so older ones were never upgraded. `select_cards_for_llm_upgrade` now takes half newest, half oldest waiting (30 days), and a card whose attempt stored nothing waits 20 h (`paper_cards.llm_attempted_at`). LLM cards must fill all four sections before storing. Hot score pushes `repaired` back 1 day and `summary`/`abstract_only_fallback` 10 days (Python + SQL). Readability lint flags hooks over 20 words; prompt gets per-paper-type guidance (survey/benchmark/position) + hook proofreading; `full_document.paper_type` stored.
+9. **Web reading experience.** Empty sections are hidden; "Breakdown · Nm" shows card time, the paper time stays in the reader only; a quiet "· Abstract only" in the meta line of summary cards (**owner: check this fits E10, it's easy to remove**); a "You're caught up" separator before papers older than a week.
+10. **Measuring PDF exits (U7).** New interaction types `open_pdf`, `open_original`, `open_full_text`, `section_view` (with `detail`), `audio_play`, `audio_complete`, `feed_end` (migration 0008; zero taste weight). Web sends them.
+11. **Hygiene:** removed the `images` wildcard (S12), added frame/nosniff/referrer/permissions headers + a minimal CSP (Q1), untracked `lekt_api.egg-info` (Q6), replaced deprecated `escape()`.
 
 ## Open: needs the owner
 
-- [ ] **Push = migrations 0006/0007 run on prod at deploy (R4).** 0006 rewrites `published_at` on papers whose date is impossible for their arXiv ID; 0007 adds and backfills `word_count`. Locally 0006 touched 440 rows. The mobile app needs a new APK (v0.5.1) for the read-time/contrast changes.
-- [ ] **Turn on telemetry in production** (the code is a no-op until these are set):
-  - Render env: `SENTRY_DSN` (lekt-api DSN, `sentry dsn list jeeva-md/lekt-api`).
-  - Vercel env (Production): `NEXT_PUBLIC_SENTRY_DSN` (lekt-web DSN) and `SENTRY_AUTH_TOKEN` (an org auth token with source-map upload scope); then redeploy.
-  - Vercel dashboard → project → Analytics → Enable, and Speed Insights → Enable.
-- [ ] **Add Upstash secrets to GitHub Actions** (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`). Runs still log `Cache generation: None`, so cached reads can be up to an hour stale after an ingest.
-- [ ] **Pause the old Supabase project** `nzsjgmkbmjnssnnrgffv` (Tokyo). Ohio has been confirmed working by two runs.
-- [ ] **Rotate credentials**: DB password, Upstash token. Update Render, GitHub Actions and `apps/api/.env`.
-- [ ] **Old demo-fixture papers (2020–2024) in prod**: keep them (they now rank last) or delete them (R4: confirm the scope first).
-- [ ] **LLM backfill**: 28 `summary` cards are waiting for grounded LLM versions. The daily cron does 10 a day; a manual `max_cards=30` run does them all at once (~75 LLM calls, costs money).
-- [ ] Optional: a `ruff` lint step in CI; a `LICENSE` file.
+- [ ] **Android must be updated before people use it signed in** (next session's first job): installed APKs (a) sign in via `lekt://auth` without PKCE → now 400, and (b) send writes without a token → 401, so the outbox keeps (not loses) events until a new APK. Plan: PKCE sign-in + `/app/exchange`, guest token, `expo-secure-store` for the token (Q2), wait for the session before the first fetch (F8), hide empty sections, card time, "Abstract only", reader events, caught-up marker; then v0.6.0 APK (release needs the owner's OK).
+- [ ] **Paid runs (R5), not started:** regenerate the ~24 abstract-only cards (`gh workflow run daily-ingest.yml -f max_cards=24`, ~60 LLM calls) and the 51 old terse v1 cards with `regenerate=` (~130 calls); rerun `llm_eval` on the production model (Muse Spark), ~50 calls (C2).
+- [ ] Earlier items still open: Sentry/Vercel analytics env, Upstash secrets in Actions, pause old Tokyo project, rotate credentials, old demo papers.
 
 ## Next steps (in priority order)
 
-1. **Keep Render warm**: an external 5-min pinger (UptimeRobot or cron-job.org) or a paid instance. `keep-alive.yml` doesn't work (AGENTS §9).
-2. **Verify v0.5.0 on a device**: the feed, stream switching, infinite scroll, and the reader with figures.
-3. **Audio**: add `reasoning_effort` and a timeout to `tts_generator.py`; move `audio_cache/` MP3s to object storage.
-4. **Readability**: try two-stage generation (extract verified quotes → plain-English rewrite) and A/B it with `llm_eval --prompt` (costs money).
-5. **Reader and sync**:
-   - click-to-source citation highlighting;
-   - authenticated `/v1/sync/stream`;
-   - Redis pub/sub for `sync_bus`;
-   - Android Google sign-in (`lekt://auth`).
+1. Android update (above).
+2. Browser-check the web changes on the live site (Playwright): sign in, save to a collection on two browsers, caught-up marker, empty-section hiding.
+3. Not done from the reports: R4 (Redis pub/sub for sync — single instance today), Q4 (split `FeedList.tsx`, web lint/tests), Q5 (landing F/A single-key shortcuts, FAQ visible without JS), section relabelling per paper type in the UI, onboarding interests (F3), ruff in CI (`ruff check --select F` is clean; full rules report ~88).
 
 ---
 

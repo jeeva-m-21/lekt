@@ -21,3 +21,4 @@ apps/mobile/.testbed-dist/
 # Expo prebuild output (never commit)
 apps/mobile/android/
 apps/mobile/ios/
+*.egg-info/
