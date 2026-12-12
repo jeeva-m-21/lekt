@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -8,9 +7,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import DEFAULT_DEV_USER_ID, get_current_user_id
+from app.auth import DEFAULT_DEV_USER_ID, get_writer_user_id
 from app.config import settings
 from app.database import get_db
+from app.db_common import ensure_user
 from app.models import FeedQuery, Paper, User, UserInteraction
 from app.schemas import (
     InteractionBatchRequest,
@@ -20,6 +20,7 @@ from app.schemas import (
 )
 from app.services.enrichment import compute_fallback_embedding
 from app.services.mock_feed import load_mock_feed
+from app.services.paper_state import STATE_TYPES, StateEvent, compute_paper_states
 from app.services.sync_bus import sync_bus
 from app.services.taste_updater import (
     apply_interaction_to_memory_taste,
@@ -33,29 +34,15 @@ router = APIRouter(prefix="/v1", tags=["interactions"])
 _memory_seen_ids: set[UUID] = set()
 
 
-@dataclass
-class _MemoryPaperState:
-    liked: bool = False
-    bookmarked: bool = False
-    like_client_ts: datetime | None = None
-    bookmark_client_ts: datetime | None = None
-    updated_at: datetime = datetime.min.replace(tzinfo=timezone.utc)
-
-
-_memory_paper_states: dict[tuple[UUID, UUID], _MemoryPaperState] = {}
+# user_id → (event, server_ts) log; paper state is computed from it like the DB path does.
+_memory_state_events: dict[UUID, list[StateEvent]] = {}
 
 
 def reset_memory_interaction_store() -> None:
     """Clear the in-memory interaction store (primarily for tests)."""
     _memory_seen_ids.clear()
-    _memory_paper_states.clear()
+    _memory_state_events.clear()
     reset_memory_taste_store()
-
-
-def _normalize_ts(ts: datetime) -> datetime:
-    if ts.tzinfo is None:
-        return ts.replace(tzinfo=timezone.utc)
-    return ts
 
 
 def _apply_memory_paper_states(
@@ -64,21 +51,10 @@ def _apply_memory_paper_states(
     server_ts: datetime | None = None,
 ) -> None:
     now = server_ts or datetime.now(timezone.utc)
-    for ev in sorted(events, key=lambda item: _normalize_ts(item.client_ts)):
-        ev_ts = _normalize_ts(ev.client_ts)
-        key = (user_id, ev.paper_id)
-        if ev.interaction_type in ("like", "unlike"):
-            state = _memory_paper_states.setdefault(key, _MemoryPaperState())
-            if state.like_client_ts is None or ev_ts >= state.like_client_ts:
-                state.liked = ev.interaction_type == "like"
-                state.like_client_ts = ev_ts
-                state.updated_at = now
-        elif ev.interaction_type in ("bookmark", "unbookmark", "save", "unsave"):
-            state = _memory_paper_states.setdefault(key, _MemoryPaperState())
-            if state.bookmark_client_ts is None or ev_ts >= state.bookmark_client_ts:
-                state.bookmarked = ev.interaction_type in ("bookmark", "save")
-                state.bookmark_client_ts = ev_ts
-                state.updated_at = now
+    log = _memory_state_events.setdefault(user_id, [])
+    for ev in events:
+        if ev.interaction_type in STATE_TYPES:
+            log.append(StateEvent(ev.paper_id, ev.interaction_type, ev.client_ts, now))
 
 
 def get_memory_paper_states(
@@ -86,23 +62,7 @@ def get_memory_paper_states(
     since: datetime | None = None,
 ) -> list[SyncPaperStateOut]:
     """Return LWW paper states from memory for a user, optionally filtered by updated_at >= since."""
-    norm_since = _normalize_ts(since) if since is not None else None
-    results: list[SyncPaperStateOut] = []
-    for (uid, paper_id), state in _memory_paper_states.items():
-        if uid != user_id:
-            continue
-        if norm_since is not None and state.updated_at < norm_since:
-            continue
-        results.append(
-            SyncPaperStateOut(
-                paper_id=paper_id,
-                liked=state.liked,
-                bookmarked=state.bookmarked,
-                updated_at=state.updated_at,
-            )
-        )
-    results.sort(key=lambda item: item.updated_at)
-    return results
+    return compute_paper_states(_memory_state_events.get(user_id, []), since=since)
 
 
 def _mock_paper_embedding(paper_id: UUID) -> list[float] | None:
@@ -160,25 +120,10 @@ def _accept_in_memory(
     )
 
 
-async def _ensure_user(db: AsyncSession, user_id: UUID) -> None:
-    email = "dev@lekt.local" if user_id == DEFAULT_DEV_USER_ID else f"{user_id}@lekt.local"
-    display_name = "Lekt Dev User" if user_id == DEFAULT_DEV_USER_ID else "Lekt User"
-    stmt = (
-        pg_insert(User)
-        .values(
-            id=user_id,
-            email=email,
-            display_name=display_name,
-        )
-        .on_conflict_do_nothing(index_elements=[User.id])
-    )
-    await db.execute(stmt)
-
-
 @router.post("/interactions/batch", response_model=InteractionBatchResponse)
 async def ingest_interactions_batch(
     payload: InteractionBatchRequest,
-    user_id: UUID = Depends(get_current_user_id),
+    user_id: UUID = Depends(get_writer_user_id),
     db: AsyncSession | None = Depends(get_db),
 ) -> InteractionBatchResponse:
     """Idempotently ingest a batch of user interaction events keyed by client UUID."""
@@ -240,13 +185,14 @@ async def ingest_interactions_batch(
             "feed_query_id": ev.feed_query_id,
             "interaction_type": ev.interaction_type,
             "dwell_ms": ev.dwell_ms,
+            "detail": ev.detail,
             "client_ts": ev.client_ts,
         }
         for ev in unique_events
     ]
 
     try:
-        await _ensure_user(db, user_id)
+        await ensure_user(db, user_id)
         stmt = (
             pg_insert(UserInteraction)
             .values(rows)
@@ -266,10 +212,9 @@ async def ingest_interactions_batch(
         raise
 
     inserted_set = set(inserted_ids)
+    # Postgres is the record here; the in-memory stores serve only the no-DB dev mode (writing to
+    # them on this path grew process memory forever on a long-running instance).
     accepted_events = [ev for ev in unique_events if ev.id in inserted_set]
-    if accepted_events:
-        _apply_memory_paper_states(user_id, accepted_events)
-        _update_memory_taste_for_events(accepted_events, user_id=user_id)
 
     if accepted_events and isinstance(db, AsyncSession):
         try:

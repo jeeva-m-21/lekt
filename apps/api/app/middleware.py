@@ -14,13 +14,17 @@ WINDOW_SECONDS = 60
 
 
 def client_ip(request: Request) -> str:
-    """Best-effort client address behind Render's proxy. The first X-Forwarded-For hop can be set
-    by the client, so this limits honest clients and casual abuse, not a determined attacker."""
-    for header in ("cf-connecting-ip", "true-client-ip"):
-        if value := request.headers.get(header):
-            return value.strip()
+    """Client address behind Render's Cloudflare edge.
+
+    Only headers the edge sets can key a rate limit. Measured against production (2026-12-12):
+    Cloudflare answers 403 to a request that brings its own ``cf-connecting-ip``, so that header is
+    trustworthy; ``true-client-ip`` passed straight through and let one client rotate past the auth
+    limit, so it is never read. Without Cloudflare, the last X-Forwarded-For hop is the one the
+    proxy appended (earlier hops are whatever the client sent)."""
+    if value := request.headers.get("cf-connecting-ip"):
+        return value.strip()
     if forwarded := request.headers.get("x-forwarded-for"):
-        return forwarded.split(",")[0].strip()
+        return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -31,6 +35,9 @@ async def rate_limit(request: Request) -> None:
         return
     if request.url.path.startswith("/v1/auth/"):
         scope, limit = "auth", settings.rate_limit_auth_per_minute
+    elif request.url.path.startswith("/v1/audio/"):
+        # A cache miss runs text-to-speech for the whole brief: far costlier than a read.
+        scope, limit = "audio", settings.rate_limit_audio_per_minute
     else:
         scope, limit = "api", settings.rate_limit_per_minute
 

@@ -1,7 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -10,9 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user_id
+from app.auth import get_current_user_id, is_shared_anonymous
 from app.config import settings
 from app.database import get_db
+from app.db_common import normalize_ts, utcnow
 from app.models import Collection, CollectionItem, FeedQuery, UserInteraction
 from app.routers.collections import get_memory_collections_delta
 from app.routers.interactions import get_memory_paper_states
@@ -23,21 +24,11 @@ from app.schemas import (
     SyncCollectionItemOut,
     SyncCollectionOut,
     SyncDeltaResponse,
-    SyncPaperStateOut,
 )
+from app.services.paper_state import STATE_TYPES, StateEvent, compute_paper_states
 from app.services.sync_bus import sync_bus
 
 router = APIRouter(prefix="/v1", tags=["sync"])
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _normalize_ts(ts: datetime) -> datetime:
-    if ts.tzinfo is None:
-        return ts.replace(tzinfo=timezone.utc)
-    return ts
 
 
 def _delta_in_memory(
@@ -57,63 +48,6 @@ def _delta_in_memory(
     )
 
 
-def _compute_lww_paper_states(
-    interactions: list[UserInteraction],
-    since: datetime | None,
-) -> list[SyncPaperStateOut]:
-    state_map: dict[UUID, dict] = {}
-    for row in sorted(interactions, key=lambda r: _normalize_ts(r.client_ts)):
-        ev_ts = _normalize_ts(row.client_ts)
-        srv_ts = _normalize_ts(row.server_ts)
-        if row.interaction_type in ("like", "unlike"):
-            entry = state_map.setdefault(
-                row.paper_id,
-                {
-                    "liked": False,
-                    "bookmarked": False,
-                    "like_ts": None,
-                    "bookmark_ts": None,
-                    "updated_at": srv_ts,
-                },
-            )
-            if entry["like_ts"] is None or ev_ts >= entry["like_ts"]:
-                entry["liked"] = row.interaction_type == "like"
-                entry["like_ts"] = ev_ts
-                if srv_ts > entry["updated_at"]:
-                    entry["updated_at"] = srv_ts
-        elif row.interaction_type in ("bookmark", "unbookmark", "save", "unsave"):
-            entry = state_map.setdefault(
-                row.paper_id,
-                {
-                    "liked": False,
-                    "bookmarked": False,
-                    "like_ts": None,
-                    "bookmark_ts": None,
-                    "updated_at": srv_ts,
-                },
-            )
-            if entry["bookmark_ts"] is None or ev_ts >= entry["bookmark_ts"]:
-                entry["bookmarked"] = row.interaction_type in ("bookmark", "save")
-                entry["bookmark_ts"] = ev_ts
-                if srv_ts > entry["updated_at"]:
-                    entry["updated_at"] = srv_ts
-
-    results: list[SyncPaperStateOut] = []
-    for paper_id, entry in state_map.items():
-        if since is not None and entry["updated_at"] < since:
-            continue
-        results.append(
-            SyncPaperStateOut(
-                paper_id=paper_id,
-                liked=entry["liked"],
-                bookmarked=entry["bookmarked"],
-                updated_at=entry["updated_at"],
-            )
-        )
-    results.sort(key=lambda item: item.updated_at)
-    return results
-
-
 @router.get("/sync/delta", response_model=SyncDeltaResponse)
 async def get_sync_delta(
     since: datetime | None = Query(default=None),
@@ -123,9 +57,11 @@ async def get_sync_delta(
 ) -> SyncDeltaResponse:
     """Return LWW state changes since the given timestamp for cross-device sync."""
     _ = device_id
-    server_ts = _utcnow()
-    norm_since = _normalize_ts(since) if since is not None else None
+    server_ts = utcnow()
+    norm_since = normalize_ts(since) if since is not None else None
 
+    if is_shared_anonymous(user_id):
+        return SyncDeltaResponse(server_ts=server_ts)  # the tokenless identity owns nothing
     if db is None:
         return _delta_in_memory(user_id=user_id, since=norm_since, server_ts=server_ts)
 
@@ -149,12 +85,29 @@ async def get_sync_delta(
             query_stmt = query_stmt.where(FeedQuery.updated_at >= norm_since)
         query_rows = (await db.execute(query_stmt)).scalars().all()
 
-        interaction_stmt = (
-            select(UserInteraction)
-            .where(UserInteraction.user_id == user_id)
-            .order_by(UserInteraction.client_ts.asc())
+        # LWW needs each touched paper's whole history, but only papers touched since the cursor:
+        # an incremental sync no longer replays every interaction the user ever made.
+        interaction_stmt = select(
+            UserInteraction.paper_id,
+            UserInteraction.interaction_type,
+            UserInteraction.client_ts,
+            UserInteraction.server_ts,
+        ).where(
+            UserInteraction.user_id == user_id,
+            UserInteraction.interaction_type.in_(STATE_TYPES),
         )
-        interaction_rows = (await db.execute(interaction_stmt)).scalars().all()
+        if norm_since is not None:
+            touched = (
+                select(UserInteraction.paper_id)
+                .where(
+                    UserInteraction.user_id == user_id,
+                    UserInteraction.interaction_type.in_(STATE_TYPES),
+                    UserInteraction.server_ts >= norm_since,
+                )
+                .distinct()
+            )
+            interaction_stmt = interaction_stmt.where(UserInteraction.paper_id.in_(touched))
+        interaction_rows = (await db.execute(interaction_stmt)).all()
     except (SQLAlchemyError, OSError):
         if settings.db_fallback_to_mock:
             return _delta_in_memory(
@@ -196,7 +149,9 @@ async def get_sync_delta(
         )
         for row in query_rows
     ]
-    paper_states = _compute_lww_paper_states(list(interaction_rows), since=norm_since)
+    paper_states = compute_paper_states(
+        (StateEvent(*row) for row in interaction_rows), since=norm_since
+    )
 
     return SyncDeltaResponse(
         server_ts=server_ts,

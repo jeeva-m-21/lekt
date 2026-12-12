@@ -2,14 +2,27 @@
 JWT (HS256, ``settings.jwt_secret``), so web and Android share one flow and no client holds a
 Google secret:
 
-    client → GET /v1/auth/google/start?redirect_uri=<allow-listed>
+    client → GET /v1/auth/google/start?redirect_uri=<allow-listed>&client_state=<random>
+                 [&code_challenge=<S256 PKCE challenge>]   (required for the lekt:// app scheme)
            → Google consent
            → GET /v1/auth/google/callback?code&state   (code exchange, user upsert)
-           → 302 <redirect_uri>#token=<session jwt>   (fragment: never reaches servers/logs)
+           → 302 <redirect_uri>#token=<session jwt>&state=<client_state>
+             or, with a code_challenge: #code=<one-time app code>&state=<client_state>
+             (fragment: never reaches servers/logs)
+
+``client_state`` is a random value the client keeps (sessionStorage / memory) and checks when the
+redirect comes back, so a sign-in link started by someone else is rejected (login CSRF). The app
+scheme gets a 2-minute code instead of the session: any Android app can claim ``lekt://``, but only
+the app holding the PKCE verifier can exchange the code at ``POST /v1/auth/app/exchange``.
+
+Signed-out visitors get a per-device guest token (``POST /v1/auth/guest``) so their streams, saves
+and likes are theirs alone; ``POST /v1/auth/merge-guest`` moves that data into the account on sign-in.
 """
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -20,14 +33,26 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import _extract_bearer_token, create_hs256_jwt, decode_hs256_jwt
+from app.auth import (
+    TOKEN_TYP_APP_CODE,
+    TOKEN_TYP_GUEST,
+    TOKEN_TYP_OAUTH_STATE,
+    TOKEN_TYP_SESSION,
+    _extract_bearer_token,
+    create_hs256_jwt,
+    decode_hs256_jwt,
+)
 from app.config import settings
 from app.database import get_db
-from app.models import User
+from app.db_common import ensure_user
+from app.models import Collection, FeedQuery, User, UserInteraction
+from app.services.sync_bus import sync_bus
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -35,6 +60,9 @@ GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
 STATE_TTL_S = 600
+APP_CODE_TTL_S = 120
+GUEST_TTL_S = 365 * 86400
+APP_SCHEME = "lekt://"
 # Stable user id per Google account, also used when running without a database.
 _USER_NS = uuid.UUID("5b0c2f6e-7c1d-4e8a-9a51-6c1f4e3d2a10")
 
@@ -53,17 +81,52 @@ def _redirect_with(redirect_uri: str, **fragment: str) -> RedirectResponse:
     return RedirectResponse(f"{redirect_uri}#{urlencode(fragment)}", status_code=302)
 
 
+def _pkce_s256(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _mint_session(secret: str, user_id: uuid.UUID | str, claims: dict[str, Any]) -> str:
+    return create_hs256_jwt(
+        user_id,
+        secret,
+        exp=int(time.time()) + settings.session_ttl_days * 86400,
+        extra_claims={
+            "typ": TOKEN_TYP_SESSION,
+            "email": claims["email"],
+            "name": claims.get("name") or claims["email"],
+            "picture": claims.get("picture"),
+        },
+    )
+
+
 @router.get("/google/start")
-async def google_start(redirect_uri: str = Query(...)) -> RedirectResponse:
+async def google_start(
+    redirect_uri: str = Query(...),
+    client_state: str | None = Query(default=None, max_length=128),
+    code_challenge: str | None = Query(default=None, min_length=43, max_length=128),
+) -> RedirectResponse:
     client_id, _, secret = _require_config()
     if redirect_uri not in settings.auth_redirect_allowlist:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "redirect_uri is not allowed")
+    if redirect_uri.startswith(APP_SCHEME) and not code_challenge:
+        # Never hand a session token to a custom scheme another app could register.
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "code_challenge is required for the app")
     nonce = secrets.token_urlsafe(16)
+    claims: dict[str, Any] = {
+        "typ": TOKEN_TYP_OAUTH_STATE,
+        "redirect_uri": redirect_uri,
+        "nonce": nonce,
+    }
+    if client_state:
+        claims["cs"] = client_state
+    if code_challenge:
+        claims["cc"] = code_challenge
     state = create_hs256_jwt(
         "oauth-state",
         secret,
         exp=int(time.time()) + STATE_TTL_S,
-        extra_claims={"redirect_uri": redirect_uri, "nonce": nonce},
+        extra_claims=claims,
     )
     params = {
         "client_id": client_id,
@@ -147,37 +210,78 @@ async def google_callback(
     _, _, secret = _require_config()
     try:
         st = decode_hs256_jwt(state, secret)
+        if st.get("typ") != TOKEN_TYP_OAUTH_STATE:
+            raise ValueError("not a sign-in state")
         redirect_uri, nonce = st["redirect_uri"], st["nonce"]
     except (ValueError, KeyError) as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired sign-in state") from exc
     if redirect_uri not in settings.auth_redirect_allowlist:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "redirect_uri is not allowed")
+    echo = {"state": st["cs"]} if st.get("cs") else {}
 
     if error or not code:
-        return _redirect_with(redirect_uri, error=error or "missing_code")
+        return _redirect_with(redirect_uri, error=error or "missing_code", **echo)
     try:
         claims = await exchange_code_for_claims(code, _callback_url())
     except (httpx.HTTPError, KeyError, IndexError, ValueError):
-        return _redirect_with(redirect_uri, error="google_exchange_failed")
+        return _redirect_with(redirect_uri, error="google_exchange_failed", **echo)
     if not _valid_identity(claims, nonce):
-        return _redirect_with(redirect_uri, error="google_identity_rejected")
+        return _redirect_with(redirect_uri, error="google_identity_rejected", **echo)
 
     user_id = await _upsert_user(db, claims)
+    if st.get("cc"):
+        app_code = create_hs256_jwt(
+            user_id,
+            secret,
+            exp=int(time.time()) + APP_CODE_TTL_S,
+            extra_claims={
+                "typ": TOKEN_TYP_APP_CODE,
+                "cc": st["cc"],
+                "email": claims["email"],
+                "name": claims.get("name") or claims["email"],
+                "picture": claims.get("picture"),
+            },
+        )
+        return _redirect_with(redirect_uri, code=app_code, **echo)
+    return _redirect_with(redirect_uri, token=_mint_session(secret, user_id, claims), **echo)
+
+
+class AppCodeExchange(BaseModel):
+    code: str = Field(min_length=1, max_length=4096)
+    code_verifier: str = Field(min_length=43, max_length=128)
+
+
+@router.post("/app/exchange")
+async def exchange_app_code(payload: AppCodeExchange) -> dict[str, str]:
+    """Swap the one-time code from the ``lekt://auth`` redirect for a session (PKCE, RFC 7636)."""
+    _, _, secret = _require_config()
+    try:
+        claims = decode_hs256_jwt(payload.code, secret)
+        if claims.get("typ") != TOKEN_TYP_APP_CODE:
+            raise ValueError("not an app code")
+        challenge = str(claims["cc"])
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired code") from exc
+    if not hmac.compare_digest(_pkce_s256(payload.code_verifier), challenge):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "code_verifier does not match")
+    return {"token": _mint_session(secret, claims["sub"], claims)}
+
+
+@router.post("/guest")
+async def create_guest() -> dict[str, str]:
+    """A fresh per-device identity for a signed-out visitor (no users row until its first write)."""
+    if not settings.jwt_secret:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Guest accounts need JWT_SECRET")
     token = create_hs256_jwt(
-        user_id,
-        secret,
-        exp=int(time.time()) + settings.session_ttl_days * 86400,
-        extra_claims={
-            "email": claims["email"],
-            "name": claims.get("name") or claims["email"],
-            "picture": claims.get("picture"),
-        },
+        uuid.uuid4(),
+        settings.jwt_secret,
+        exp=int(time.time()) + GUEST_TTL_S,
+        extra_claims={"typ": TOKEN_TYP_GUEST},
     )
-    return _redirect_with(redirect_uri, token=token)
+    return {"token": token}
 
 
-@router.get("/me")
-async def me(authorization: str | None = Header(default=None, alias="Authorization")) -> dict[str, Any]:
+def _session_claims(authorization: str | None) -> dict[str, Any]:
     token = _extract_bearer_token(authorization)
     if not token or not settings.jwt_secret:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
@@ -185,6 +289,54 @@ async def me(authorization: str | None = Header(default=None, alias="Authorizati
         claims = decode_hs256_jwt(token, settings.jwt_secret)
     except ValueError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    if claims.get("typ") not in (None, TOKEN_TYP_SESSION):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
+    return claims
+
+
+class GuestMerge(BaseModel):
+    guest_token: str = Field(min_length=1, max_length=4096)
+    device_id: str | None = Field(default=None, max_length=128)
+
+
+@router.post("/merge-guest")
+async def merge_guest(
+    payload: GuestMerge,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db: AsyncSession | None = Depends(get_db),
+) -> dict[str, int]:
+    """Move a guest's streams, collections and interactions into the signed-in account."""
+    claims = _session_claims(authorization)
+    user_id = uuid.UUID(str(claims["sub"]))
+    try:
+        guest = decode_hs256_jwt(payload.guest_token, settings.jwt_secret or "")
+        if guest.get("typ") != TOKEN_TYP_GUEST:
+            raise ValueError("not a guest token")
+        guest_id = uuid.UUID(str(guest["sub"]))
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid guest token") from exc
+    if db is None or guest_id == user_id:
+        return {"moved": 0}
+    moved = 0
+    try:
+        await ensure_user(db, user_id)
+        for model in (FeedQuery, Collection, UserInteraction):
+            res = await db.execute(
+                update(model).where(model.user_id == guest_id).values(user_id=user_id)
+            )
+            moved += res.rowcount or 0
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise
+    if moved:
+        await sync_bus.publish(user_id=user_id, source_device_id=payload.device_id)
+    return {"moved": moved}
+
+
+@router.get("/me")
+async def me(authorization: str | None = Header(default=None, alias="Authorization")) -> dict[str, Any]:
+    claims = _session_claims(authorization)
     return {
         "id": claims["sub"],
         "email": claims.get("email"),

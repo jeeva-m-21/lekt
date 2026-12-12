@@ -134,8 +134,32 @@ async def test_same_google_account_gets_same_user_id(
     assert subs[0] == subs[1]
 
 
-async def test_mobile_deep_link_redirect(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    q = await _start(client, redirect_uri="lekt://auth")
+def _pkce_pair() -> tuple[str, str]:
+    import base64
+    import hashlib
+    import secrets
+
+    verifier = secrets.token_urlsafe(48)
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    )
+    return verifier, challenge
+
+
+async def test_app_scheme_requires_pkce(client: AsyncClient) -> None:
+    resp = await client.get("/v1/auth/google/start", params={"redirect_uri": "lekt://auth"})
+    assert resp.status_code == 400
+
+
+async def test_mobile_deep_link_gets_one_time_code_not_token(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verifier, challenge = _pkce_pair()
+    resp = await client.get(
+        "/v1/auth/google/start",
+        params={"redirect_uri": "lekt://auth", "code_challenge": challenge, "client_state": "s1"},
+    )
+    q = parse_qs(urlparse(resp.headers["location"]).query)
     nonce = q["nonce"][0]
 
     async def fake_exchange(code: str, redirect_uri: str) -> dict[str, Any]:
@@ -143,7 +167,66 @@ async def test_mobile_deep_link_redirect(client: AsyncClient, monkeypatch: pytes
 
     monkeypatch.setattr(auth_router, "exchange_code_for_claims", fake_exchange)
     resp = await client.get("/v1/auth/google/callback", params={"code": "c", "state": q["state"][0]})
-    assert resp.headers["location"].startswith("lekt://auth#token=")
+    loc = resp.headers["location"]
+    assert loc.startswith("lekt://auth#")
+    frag = parse_qs(urlparse(loc).fragment)
+    assert "token" not in frag  # another app claiming lekt:// gets nothing usable
+    assert frag["state"] == ["s1"]
+    app_code = frag["code"][0]
+
+    # The code is not a session...
+    me = await client.get("/v1/auth/me", headers={"Authorization": f"Bearer {app_code}"})
+    assert me.status_code == 401
+    # ...and can't be exchanged without the verifier.
+    wrong_verifier, _ = _pkce_pair()
+    bad = await client.post(
+        "/v1/auth/app/exchange", json={"code": app_code, "code_verifier": wrong_verifier}
+    )
+    assert bad.status_code == 400
+    ok = await client.post("/v1/auth/app/exchange", json={"code": app_code, "code_verifier": verifier})
+    assert ok.status_code == 200
+    token = ok.json()["token"]
+    session = decode_hs256_jwt(token, SECRET)
+    assert session["typ"] == "session"
+    assert session["email"] == "ada@example.com"
+    me = await client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+
+
+async def test_client_state_is_echoed_for_csrf_check(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resp = await client.get(
+        "/v1/auth/google/start", params={"redirect_uri": WEB_CALLBACK, "client_state": "abc123"}
+    )
+    q = parse_qs(urlparse(resp.headers["location"]).query)
+    nonce = q["nonce"][0]
+
+    async def fake_exchange(code: str, redirect_uri: str) -> dict[str, Any]:
+        return _google_claims(nonce)
+
+    monkeypatch.setattr(auth_router, "exchange_code_for_claims", fake_exchange)
+    resp = await client.get("/v1/auth/google/callback", params={"code": "c", "state": q["state"][0]})
+    frag = parse_qs(urlparse(resp.headers["location"]).fragment)
+    assert frag["state"] == ["abc123"]
+    assert "token" in frag
+
+
+async def test_oauth_state_token_is_not_a_session(client: AsyncClient) -> None:
+    q = await _start(client)
+    state = q["state"][0]
+    assert (await client.get("/v1/auth/me", headers={"Authorization": f"Bearer {state}"})).status_code == 401
+    resp = await client.get("/v1/queries", headers={"Authorization": f"Bearer {state}"})
+    assert resp.status_code == 401
+
+
+async def test_session_token_cannot_be_used_as_oauth_state(client: AsyncClient) -> None:
+    session_like = create_hs256_jwt(
+        "x", SECRET, exp=int(time.time()) + 60,
+        extra_claims={"typ": "session", "redirect_uri": WEB_CALLBACK, "nonce": "n"},
+    )
+    resp = await client.get("/v1/auth/google/callback", params={"code": "c", "state": session_like})
+    assert resp.status_code == 400
 
 
 @pytest.mark.parametrize(
@@ -199,8 +282,48 @@ async def test_me_requires_a_session(client: AsyncClient) -> None:
 
 
 async def test_signed_out_requests_stay_anonymous_when_jwt_enabled(client: AsyncClient) -> None:
-    # Signing in is optional: the feed and saves keep working without a token.
+    # Signing in is optional: reading works without a token.
     resp = await client.get("/v1/sync/delta")
     assert resp.status_code == 200
     bad = await client.get("/v1/sync/delta", headers={"Authorization": "Bearer not.a.jwt"})
     assert bad.status_code == 401  # a token that IS sent must be valid
+
+
+async def test_tokenless_writes_are_refused_so_visitors_never_share_an_account(
+    client: AsyncClient,
+) -> None:
+    resp = await client.post("/v1/queries", json={"title": "Mine", "query_text": "kv cache"})
+    assert resp.status_code == 401
+    resp = await client.post("/v1/collections", json={"name": "Mine"})
+    assert resp.status_code == 401
+
+
+async def test_guest_tokens_give_each_device_its_own_data(client: AsyncClient) -> None:
+    a = (await client.post("/v1/auth/guest")).json()["token"]
+    b = (await client.post("/v1/auth/guest")).json()["token"]
+    assert decode_hs256_jwt(a, SECRET)["typ"] == "guest"
+    ha, hb = {"Authorization": f"Bearer {a}"}, {"Authorization": f"Bearer {b}"}
+
+    created = await client.post("/v1/queries", json={"title": "A", "query_text": "kv cache"}, headers=ha)
+    assert created.status_code == 201
+    assert [q["title"] for q in (await client.get("/v1/queries", headers=ha)).json()] == ["A"]
+    assert (await client.get("/v1/queries", headers=hb)).json() == []
+    assert (await client.get("/v1/queries")).json() == []  # tokenless sees nobody's streams
+    # A guest is not signed in.
+    assert (await client.get("/v1/auth/me", headers=ha)).status_code == 401
+
+
+async def test_merge_guest_requires_session_and_guest_token(client: AsyncClient) -> None:
+    guest = (await client.post("/v1/auth/guest")).json()["token"]
+    # A guest can't merge into itself, and a missing session is refused.
+    resp = await client.post("/v1/auth/merge-guest", json={"guest_token": guest})
+    assert resp.status_code == 401
+    session = create_hs256_jwt(
+        "11111111-1111-4111-8111-111111111111", SECRET, exp=int(time.time()) + 60,
+        extra_claims={"typ": "session", "email": "a@b.c"},
+    )
+    hs = {"Authorization": f"Bearer {session}"}
+    bad = await client.post("/v1/auth/merge-guest", json={"guest_token": session}, headers=hs)
+    assert bad.status_code == 400
+    ok = await client.post("/v1/auth/merge-guest", json={"guest_token": guest}, headers=hs)
+    assert ok.status_code == 200

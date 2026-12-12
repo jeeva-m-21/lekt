@@ -14,7 +14,11 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://lekt:lekt_dev_password@localhost:5432/lekt"
     standalone_dev_mode: bool = False
-    db_fallback_to_mock: bool = True
+    # Serve mock data / keep writes in process memory when Postgres fails. Off by default: in
+    # production a fallback write looked saved but was lost on the next deploy, and mock cards were
+    # served as the real feed. DB errors now answer 503 so clients keep their retry queues.
+    # Local demos opt in with DB_FALLBACK_TO_MOCK=true.
+    db_fallback_to_mock: bool = False
     jwt_secret: str | None = None
     # Signed-out requests act as the shared anonymous user; a token that IS sent must be valid.
     allow_anonymous: bool = True
@@ -73,6 +77,7 @@ class Settings(BaseSettings):
     upstash_redis_rest_token: str | None = None
     rate_limit_per_minute: int = 240
     rate_limit_auth_per_minute: int = 20
+    rate_limit_audio_per_minute: int = 10
     cache_ttl_stats: int = 600
     cache_ttl_paper: int = 3600
     cache_ttl_search: int = 600

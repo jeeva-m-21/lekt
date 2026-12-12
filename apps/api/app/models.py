@@ -88,6 +88,10 @@ class FeedQuery(Base):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     query_embedding: Mapped[list[float]] = mapped_column(Vector(768), nullable=False)
+    # Embedded with the hash fallback: re-embedded on the next read (migration 0008).
+    embedding_is_fallback: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     taste_vector: Mapped[list[float] | None] = mapped_column(Vector(768), nullable=True)
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true")
@@ -208,6 +212,11 @@ class PaperCard(Base):
     verification_status: Mapped[str] = mapped_column(Text, nullable=False)
     model_version: Mapped[str] = mapped_column(Text, nullable=False)
     full_document: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Last LLM-upgrade attempt that stored nothing (no full text yet, or the LLM failed): such a
+    # card waits a day instead of taking an upgrade slot every run (migration 0008).
+    llm_attempted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -245,6 +254,8 @@ class UserInteraction(Base):
     )
     interaction_type: Mapped[str] = mapped_column(Text, nullable=False)
     dwell_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Short context for reader events, e.g. the section of a section_view (migration 0008).
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     client_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     server_ts: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -255,9 +266,11 @@ class UserInteraction(Base):
     __table_args__ = (
         CheckConstraint(
             "interaction_type IN ('like', 'unlike', 'bookmark', 'unbookmark', "
-            "'save', 'unsave', 'expand', 'dwell', 'skip')",
+            "'save', 'unsave', 'expand', 'dwell', 'skip', 'open_pdf', 'open_original', "
+            "'open_full_text', 'section_view', 'audio_play', 'audio_complete', 'feed_end')",
             name="ck_user_interactions_type",
         ),
+        CheckConstraint("char_length(detail) <= 64", name="ck_user_interactions_detail_len"),
         Index(
             "idx_interactions_user_paper",
             "user_id",

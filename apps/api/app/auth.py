@@ -12,6 +12,15 @@ from app.config import settings
 
 DEFAULT_DEV_USER_ID = UUID("00000000-0000-4000-8000-000000000001")
 
+# Every token the API mints carries a `typ` claim, so one kind can never stand in for another
+# (an OAuth state or a one-time app code is not a session). Sessions minted before the claim
+# existed have no `typ` and are still accepted until they expire.
+TOKEN_TYP_SESSION = "session"
+TOKEN_TYP_GUEST = "guest"  # per-device signed-out identity, see /v1/auth/guest
+TOKEN_TYP_OAUTH_STATE = "oauth_state"
+TOKEN_TYP_APP_CODE = "app_code"
+_API_TOKEN_TYPES = {None, TOKEN_TYP_SESSION, TOKEN_TYP_GUEST}
+
 
 def _b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
@@ -116,6 +125,8 @@ async def get_current_user_id(
             raise _unauthorized("Missing bearer token")
         try:
             payload = decode_hs256_jwt(token, settings.jwt_secret)
+            if payload.get("typ") not in _API_TOKEN_TYPES:
+                raise ValueError("Wrong token type")
             sub = payload.get("sub")
             if not sub:
                 raise ValueError("Missing sub claim")
@@ -146,3 +157,21 @@ async def get_current_user_id(
                 pass
 
     return DEFAULT_DEV_USER_ID
+
+
+def is_shared_anonymous(user_id: UUID) -> bool:
+    """True for a request with no token on a server that verifies tokens: the shared anonymous
+    identity every signed-out visitor maps to. It may read the public feed, never own data."""
+    return bool(settings.jwt_secret) and user_id == DEFAULT_DEV_USER_ID
+
+
+async def get_writer_user_id(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+) -> UUID:
+    """Like ``get_current_user_id``, but writes need an identity of their own (a session or a
+    per-device guest token). Without this every signed-out visitor wrote into one shared account."""
+    user_id = await get_current_user_id(authorization=authorization, x_user_id=x_user_id)
+    if is_shared_anonymous(user_id):
+        raise _unauthorized("Sign in or get a guest token (POST /v1/auth/guest) to save data")
+    return user_id

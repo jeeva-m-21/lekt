@@ -131,6 +131,14 @@ InteractionType = Literal[
     "expand",
     "dwell",
     "skip",
+    # Reader events (no taste weight): how often a card sends the reader elsewhere.
+    "open_pdf",
+    "open_original",
+    "open_full_text",
+    "section_view",
+    "audio_play",
+    "audio_complete",
+    "feed_end",
 ]
 
 
@@ -140,6 +148,7 @@ class InteractionEvent(BaseModel):
     feed_query_id: UUID | None = None
     interaction_type: InteractionType
     dwell_ms: int | None = Field(default=None, ge=0)
+    detail: str | None = Field(default=None, max_length=64)
     client_ts: datetime
 
 
@@ -238,7 +247,8 @@ class SyncCollectionItemOut(BaseModel):
 class SyncPaperStateOut(BaseModel):
     paper_id: UUID
     liked: bool = False
-    bookmarked: bool = False
+    bookmarked: bool = False  # in the reading Queue (bookmark/unbookmark)
+    saved: bool = False  # saved to a collection (save/unsave); no longer folded into bookmarked
     updated_at: datetime
 
 

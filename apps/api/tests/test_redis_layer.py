@@ -167,10 +167,33 @@ async def test_rate_limit_keys_by_forwarded_client_ip(
     fake_redis: FakeUpstash, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "rate_limit_per_minute", 1)
-    a = await client.get("/v1/stats", headers={"X-Forwarded-For": "1.1.1.1, 10.0.0.1"})
+    # The proxy appends the real peer last; earlier hops are client-controlled.
+    a = await client.get("/v1/stats", headers={"X-Forwarded-For": "6.6.6.6, 1.1.1.1"})
     b = await client.get("/v1/stats", headers={"X-Forwarded-For": "2.2.2.2"})
     assert a.status_code == b.status_code == 200
-    assert (await client.get("/v1/stats", headers={"X-Forwarded-For": "1.1.1.1"})).status_code == 429
+    spoofed_first_hop = await client.get("/v1/stats", headers={"X-Forwarded-For": "7.7.7.7, 1.1.1.1"})
+    assert spoofed_first_hop.status_code == 429
+
+
+async def test_rate_limit_ignores_client_set_true_client_ip(
+    fake_redis: FakeUpstash, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Production probe: a rotating True-Client-IP walked past the auth limit.
+    monkeypatch.setattr(settings, "rate_limit_per_minute", 1)
+    h = {"X-Forwarded-For": "1.1.1.1"}
+    assert (await client.get("/v1/stats", headers={**h, "True-Client-IP": "9.9.9.1"})).status_code == 200
+    again = await client.get("/v1/stats", headers={**h, "True-Client-IP": "9.9.9.2"})
+    assert again.status_code == 429
+
+
+async def test_audio_has_a_stricter_limit(
+    fake_redis: FakeUpstash, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_audio_per_minute", 1)
+    url = "/v1/audio/00000000-0000-4000-8000-0000000000aa.mp3"
+    first = await client.get(url)
+    second = await client.get(url)
+    assert first.status_code != 429 and second.status_code == 429
 
 
 async def test_auth_start_has_a_stricter_limit(

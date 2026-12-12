@@ -1,18 +1,19 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth import DEFAULT_DEV_USER_ID, get_current_user_id
+from app.auth import DEFAULT_DEV_USER_ID, get_current_user_id, get_writer_user_id, is_shared_anonymous
 from app.config import settings
 from app.database import get_db
-from app.models import Collection, CollectionItem, User
+from app.db_common import ensure_user, normalize_ts, utcnow
+from app.models import Collection, CollectionItem
 from app.schemas import (
     CollectionCreate,
     CollectionItemOut,
@@ -41,29 +42,19 @@ def reset_memory_collections_store() -> None:
     _memory_collections.clear()
 
 
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _normalize_ts(ts: datetime) -> datetime:
-    if ts.tzinfo is None:
-        return ts.replace(tzinfo=timezone.utc)
-    return ts
-
-
 def get_memory_collections_delta(
     user_id: UUID,
     since: datetime | None = None,
 ) -> tuple[list[SyncCollectionOut], list[SyncCollectionItemOut]]:
     """Return collections and collection items updated at >= since for a user."""
-    norm_since = _normalize_ts(since) if since is not None else None
+    norm_since = normalize_ts(since) if since is not None else None
     cols: list[SyncCollectionOut] = []
     items: list[SyncCollectionItemOut] = []
     for rec in _memory_collections.values():
         if rec.user_id != user_id:
             continue
         col = rec.collection
-        if norm_since is None or _normalize_ts(col.updated_at) >= norm_since:
+        if norm_since is None or normalize_ts(col.updated_at) >= norm_since:
             cols.append(
                 SyncCollectionOut(
                     id=col.id,
@@ -74,7 +65,7 @@ def get_memory_collections_delta(
                 )
             )
         for item in col.items:
-            if norm_since is None or _normalize_ts(item.updated_at) >= norm_since:
+            if norm_since is None or normalize_ts(item.updated_at) >= norm_since:
                 items.append(
                     SyncCollectionItemOut(
                         collection_id=item.collection_id,
@@ -124,7 +115,7 @@ def _create_in_memory(
             update={
                 "name": payload.name,
                 "description": payload.description,
-                "updated_at": _utcnow(),
+                "updated_at": utcnow(),
             }
         )
         _memory_collections[col_id] = _MemoryCollectionRecord(
@@ -136,7 +127,7 @@ def _create_in_memory(
         id=col_id,
         name=payload.name,
         description=payload.description,
-        updated_at=_utcnow(),
+        updated_at=utcnow(),
         items=[],
     )
     _memory_collections[col_id] = _MemoryCollectionRecord(
@@ -158,7 +149,7 @@ def _upsert_item_in_memory(
         )
     col = rec.collection
 
-    now = _utcnow()
+    now = utcnow()
     for idx, existing in enumerate(col.items):
         if existing.paper_id == payload.paper_id:
             updated = CollectionItemOut(
@@ -186,27 +177,14 @@ def _upsert_item_in_memory(
     return created
 
 
-async def _ensure_user(db: AsyncSession, user_id: UUID) -> None:
-    email = "dev@lekt.local" if user_id == DEFAULT_DEV_USER_ID else f"{user_id}@lekt.local"
-    display_name = "Lekt Dev User" if user_id == DEFAULT_DEV_USER_ID else "Lekt User"
-    stmt = (
-        pg_insert(User)
-        .values(
-            id=user_id,
-            email=email,
-            display_name=display_name,
-        )
-        .on_conflict_do_nothing(index_elements=[User.id])
-    )
-    await db.execute(stmt)
-
-
 @router.get("/collections", response_model=CollectionsListResponse)
 async def list_collections(
     user_id: UUID = Depends(get_current_user_id),
     db: AsyncSession | None = Depends(get_db),
 ) -> CollectionsListResponse:
     """List user collections along with saved paper-to-collection mappings."""
+    if is_shared_anonymous(user_id):
+        return CollectionsListResponse(collections=[], paper_collections={})
     if db is None:
         return _list_in_memory(user_id=user_id)
 
@@ -261,7 +239,7 @@ async def list_collections(
 )
 async def create_collection(
     payload: CollectionCreate,
-    user_id: UUID = Depends(get_current_user_id),
+    user_id: UUID = Depends(get_writer_user_id),
     x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
     db: AsyncSession | None = Depends(get_db),
 ) -> CollectionOut:
@@ -272,9 +250,9 @@ async def create_collection(
         return out
 
     col_id = payload.id or uuid4()
-    now = _utcnow()
+    now = utcnow()
     try:
-        await _ensure_user(db, user_id)
+        await ensure_user(db, user_id)
         stmt = (
             pg_insert(Collection)
             .values(
@@ -334,7 +312,7 @@ async def create_collection(
 async def upsert_collection_item(
     collection_id: UUID,
     payload: CollectionItemUpsert,
-    user_id: UUID = Depends(get_current_user_id),
+    user_id: UUID = Depends(get_writer_user_id),
     x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
     db: AsyncSession | None = Depends(get_db),
 ) -> CollectionItemOut:
@@ -344,7 +322,7 @@ async def upsert_collection_item(
         await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
         return out
 
-    now = _utcnow()
+    now = utcnow()
     try:
         col_check = await db.execute(
             select(Collection.id).where(
@@ -386,6 +364,9 @@ async def upsert_collection_item(
         await db.commit()
     except HTTPException:
         raise
+    except IntegrityError as exc:  # papers FK: the paper isn't stored (deleted, or a mock card)
+        await db.rollback()
+        raise HTTPException(status_code=404, detail="Paper not found") from exc
     except (SQLAlchemyError, OSError):
         await db.rollback()
         if settings.db_fallback_to_mock:
@@ -403,3 +384,84 @@ async def upsert_collection_item(
         added_at=row.added_at,
         updated_at=row.updated_at,
     )
+
+
+def _delete_in_memory(collection_id: UUID, user_id: UUID, paper_id: UUID | None = None) -> None:
+    rec = _memory_collections.get(collection_id)
+    if rec is None or rec.user_id != user_id:
+        raise HTTPException(status_code=404, detail=f"Collection {collection_id} not found")
+    if paper_id is None:
+        del _memory_collections[collection_id]
+        return
+    col = rec.collection
+    col.items = [i for i in col.items if i.paper_id != paper_id]
+    col.updated_at = utcnow()
+
+
+async def _owned_collection(db: AsyncSession, collection_id: UUID, user_id: UUID) -> None:
+    owned = await db.scalar(
+        select(Collection.id).where(
+            Collection.id == collection_id,
+            Collection.user_id == user_id,
+            Collection.is_deleted.is_(False),
+        )
+    )
+    if owned is None:
+        raise HTTPException(status_code=404, detail=f"Collection {collection_id} not found")
+
+
+@router.delete("/collections/{collection_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_collection(
+    collection_id: UUID,
+    user_id: UUID = Depends(get_writer_user_id),
+    x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
+    db: AsyncSession | None = Depends(get_db),
+) -> Response:
+    """Soft-delete a collection and its items (other devices see is_deleted in the sync delta)."""
+    if db is None:
+        _delete_in_memory(collection_id, user_id)
+    else:
+        await _owned_collection(db, collection_id, user_id)
+        now = utcnow()
+        await db.execute(
+            update(Collection)
+            .where(Collection.id == collection_id)
+            .values(is_deleted=True, updated_at=now)
+        )
+        await db.execute(
+            update(CollectionItem)
+            .where(CollectionItem.collection_id == collection_id, CollectionItem.is_deleted.is_(False))
+            .values(is_deleted=True, updated_at=now)
+        )
+        await db.commit()
+    await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/collections/{collection_id}/items/{paper_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_collection_item(
+    collection_id: UUID,
+    paper_id: UUID,
+    user_id: UUID = Depends(get_writer_user_id),
+    x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
+    db: AsyncSession | None = Depends(get_db),
+) -> Response:
+    """Remove a paper from a collection (soft delete; idempotent)."""
+    if db is None:
+        _delete_in_memory(collection_id, user_id, paper_id)
+    else:
+        await _owned_collection(db, collection_id, user_id)
+        await db.execute(
+            update(CollectionItem)
+            .where(
+                CollectionItem.collection_id == collection_id,
+                CollectionItem.paper_id == paper_id,
+                CollectionItem.is_deleted.is_(False),
+            )
+            .values(is_deleted=True, updated_at=utcnow())
+        )
+        await db.commit()
+    await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -127,6 +127,14 @@ export const InteractionTypeSchema = z.enum([
   "expand",
   "dwell",
   "skip",
+  // Reader events (no taste weight): how often a card sends the reader elsewhere.
+  "open_pdf",
+  "open_original",
+  "open_full_text",
+  "section_view",
+  "audio_play",
+  "audio_complete",
+  "feed_end",
 ]);
 
 export const InteractionEventSchema = z.object({
@@ -135,6 +143,7 @@ export const InteractionEventSchema = z.object({
   feed_query_id: z.string().uuid().nullable().optional(),
   interaction_type: InteractionTypeSchema,
   dwell_ms: z.number().int().nonnegative().nullable().optional(),
+  detail: z.string().max(64).nullable().optional(),
   client_ts: z.string(),
 });
 

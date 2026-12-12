@@ -74,10 +74,22 @@ async def embed_text(
     client: httpx.AsyncClient | None = None,
 ) -> list[float]:
     """Embed text via Fireworks AI (qwen3-embedding-8b, 768-d) with deterministic hash fallback."""
+    vec, _real = await embed_text_checked(text, prompt_template=prompt_template, client=client)
+    return vec
+
+
+async def embed_text_checked(
+    text: str,
+    *,
+    prompt_template: str | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> tuple[list[float], bool]:
+    """Like ``embed_text``, plus whether the vector is real (False = the hash fallback, which lives
+    in a different space: callers that store it should mark it for re-embedding)."""
     api_key = settings.fireworks_api_key
     cleaned = (text or "").strip()
     if not api_key or not cleaned:
-        return compute_fallback_embedding(cleaned)
+        return compute_fallback_embedding(cleaned), False
 
     formatted = (
         prompt_template.format(text=cleaned)
@@ -103,7 +115,7 @@ async def embed_text(
         resp.raise_for_status()
         data = resp.json().get("data") or []
         if data and isinstance(data[0], dict) and data[0].get("embedding"):
-            return normalize_vector(data[0]["embedding"])
+            return normalize_vector(data[0]["embedding"]), True
         logger.warning("embed_text returned empty embedding payload; using fallback")
     except Exception as exc:
         logger.warning("embed_text failed (%s); falling back to hash embedding", type(exc).__name__)
@@ -111,7 +123,7 @@ async def embed_text(
         if owns_client:
             await http_client.aclose()
 
-    return compute_fallback_embedding(cleaned)
+    return compute_fallback_embedding(cleaned), False
 
 
 def _strip_doi_prefix(val: str) -> str:

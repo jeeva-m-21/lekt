@@ -1,3 +1,4 @@
+import asyncio
 import random
 import re
 import time
@@ -12,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.auth import get_current_user_id
+from app.auth import get_current_user_id, is_shared_anonymous
 from app.config import settings
 from app.database import get_db
 from app.models import FeedQuery, Paper, PaperCard, User
@@ -34,10 +35,15 @@ from app.schemas import (
     UserPaperState,
 )
 from app.services.cache import cached_json
-from app.services.enrichment import compute_fallback_embedding, normalize_vector
+from app.services.enrichment import (
+    compute_fallback_embedding,
+    embed_text_checked,
+    normalize_vector,
+)
 from app.services.mock_feed import load_mock_feed, paginate_mock_feed
 from app.services.stream_feed import (
     HOT_AGE_PENALTY_PER_DAY,
+    HOT_STATUS_PENALTY_DAYS,
     HOT_CITATION_WEIGHT,
     HOT_UPVOTE_WEIGHT,
     filter_stream_items,
@@ -353,11 +359,21 @@ def _serve_mock_feed(
     return FeedResponse(items=sliced, next_cursor=next_cursor)
 
 
+def _mock_item(paper_id: UUID) -> FeedItem:
+    for item in load_mock_feed().items:
+        if item.paper.id == paper_id:
+            return item
+    raise HTTPException(status_code=404, detail="Paper not found")
+
+
 @router.get("/papers/{paper_id}", response_model=FeedItem)
 async def get_paper_by_id(
     paper_id: UUID,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession | None = Depends(get_db),
 ) -> JSONResponse:
+    if db is None:  # standalone dev mode: the mock feed is the whole library
+        return JSONResponse(_mock_item(paper_id).model_dump(mode="json"))
+
     async def load() -> dict[str, Any]:
         stmt = (
             select(Paper, PaperCard)
@@ -374,15 +390,39 @@ async def get_paper_by_id(
     return JSONResponse(value, headers={"X-Cache": "HIT" if hit else "MISS"})
 
 
-@router.get("/audio/{paper_id}.mp3")
-async def get_paper_audio(
-    paper_id: UUID,
-    db: AsyncSession = Depends(get_db),
-) -> FileResponse:
+# One synthesis per paper at a time: concurrent requests for the same brief wait for the first
+# instead of each running text-to-speech. Entries are dropped once the mp3 exists.
+_audio_locks: dict[UUID, asyncio.Lock] = {}
+
+
+def _cached_audio(paper_id: UUID) -> FileResponse | None:
     cached_path = AUDIO_CACHE_DIR / f"{paper_id}.mp3"
     if cached_path.exists() and cached_path.stat().st_size > 0:
         return FileResponse(cached_path, media_type="audio/mpeg")
+    return None
 
+
+@router.get("/audio/{paper_id}.mp3")
+async def get_paper_audio(
+    paper_id: UUID,
+    db: AsyncSession | None = Depends(get_db),
+) -> FileResponse:
+    if (hit := _cached_audio(paper_id)) is not None:
+        return hit
+    if db is None:
+        raise HTTPException(status_code=404, detail="Audio needs a database")
+
+    lock = _audio_locks.setdefault(paper_id, asyncio.Lock())
+    async with lock:
+        if (hit := _cached_audio(paper_id)) is not None:
+            return hit
+        try:
+            return await _synthesize_paper_audio(paper_id, db)
+        finally:
+            _audio_locks.pop(paper_id, None)
+
+
+async def _synthesize_paper_audio(paper_id: UUID, db: AsyncSession) -> FileResponse:
     stmt = (
         select(Paper, PaperCard)
         .join(PaperCard, PaperCard.paper_id == Paper.id)
@@ -635,8 +675,9 @@ async def get_feed(
                     FeedQuery.is_active.is_(True),
                 )
             )
-        # Rank with the caller's own taste vector, not the shared anonymous user's.
-        user_row = await db.get(User, user_id)
+        # Rank with the caller's own taste vector; the tokenless identity has none of its own.
+        if not is_shared_anonymous(user_id):
+            user_row = await db.get(User, user_id)
     except (SQLAlchemyError, OSError):
         if settings.db_fallback_to_mock:
             return _serve_mock_feed(
@@ -813,6 +854,13 @@ async def get_stream_papers(
             )
             if fq_row is None:
                 raise HTTPException(status_code=404, detail="Stream not found")
+            if fq_row.embedding_is_fallback and settings.fireworks_api_key:
+                # Made while Fireworks was down: a hash vector ranks at random against real ones.
+                emb, real = await embed_text_checked(f"{fq_row.title} {fq_row.query_text}")
+                if real:
+                    fq_row.query_embedding = emb
+                    fq_row.embedding_is_fallback = False
+                    await db.commit()
 
         conditions: list[Any] = []
         if wanted_sources:
@@ -872,11 +920,20 @@ async def get_stream_papers(
             score_expr = cast(func.ts_rank(Paper.search_tsv, ts_query), Float)
             order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
         else:
-            # hot score (stream_feed.hot_score): fresh papers first, community signal second
+            # hot score (stream_feed.hot_score): fresh papers first, community signal second,
+            # thin (abstract-only) cards pushed back by their status penalty
+            status_penalty = case(
+                *(
+                    (PaperCard.verification_status == st, literal(days))
+                    for st, days in HOT_STATUS_PENALTY_DAYS.items()
+                ),
+                else_=literal(0.0),
+            )
             score_expr = cast(
                 func.ln(1.0 + func.greatest(Paper.community_upvotes, 0)) * HOT_UPVOTE_WEIGHT
                 + func.ln(1.0 + func.greatest(Paper.citation_count, 0)) * HOT_CITATION_WEIGHT
-                - func.greatest(func.current_date() - Paper.published_at, 0) * HOT_AGE_PENALTY_PER_DAY,
+                - (func.greatest(func.current_date() - Paper.published_at, 0) + status_penalty)
+                * HOT_AGE_PENALTY_PER_DAY,
                 Float,
             )
             order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())

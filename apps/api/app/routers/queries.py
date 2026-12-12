@@ -1,19 +1,19 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import DEFAULT_DEV_USER_ID, get_current_user_id
+from app.auth import DEFAULT_DEV_USER_ID, get_current_user_id, get_writer_user_id, is_shared_anonymous
 from app.config import settings
 from app.database import get_db
-from app.models import FeedQuery, User
+from app.db_common import ensure_user, normalize_ts, utcnow
+from app.models import FeedQuery
 from app.schemas import FeedQueryCreate, FeedQueryFilters, FeedQueryOut, FeedQueryUpdate
-from app.services.enrichment import compute_fallback_embedding, embed_text
+from app.services.enrichment import compute_fallback_embedding, embed_text_checked
 from app.services.sync_bus import sync_bus
 
 router = APIRouter(prefix="/v1", tags=["queries"])
@@ -47,27 +47,17 @@ def get_memory_query(
     return rec.query, rec.embedding
 
 
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _normalize_ts(ts: datetime) -> datetime:
-    if ts.tzinfo is None:
-        return ts.replace(tzinfo=timezone.utc)
-    return ts
-
-
 def get_memory_queries_delta(
     user_id: UUID,
     since: datetime | None = None,
 ) -> list[FeedQueryOut]:
     """Return feed queries updated at >= since for a user."""
-    norm_since = _normalize_ts(since) if since is not None else None
+    norm_since = normalize_ts(since) if since is not None else None
     queries = [
         rec.query
         for rec in _memory_queries.values()
         if rec.user_id == user_id
-        and (norm_since is None or _normalize_ts(rec.query.updated_at) >= norm_since)
+        and (norm_since is None or normalize_ts(rec.query.updated_at) >= norm_since)
     ]
     return sorted(queries, key=lambda q: q.updated_at, reverse=True)
 
@@ -100,7 +90,7 @@ def _update_in_memory(
             "title": title,
             "query_text": query_text,
             "filters": filters,
-            "updated_at": _utcnow(),
+            "updated_at": utcnow(),
         }
     )
     emb = (
@@ -118,7 +108,7 @@ def _delete_in_memory(query_id: UUID, user_id: UUID) -> None:
     rec = _memory_queries.get(query_id)
     if rec is None or rec.user_id != user_id or not rec.query.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found")
-    updated = rec.query.model_copy(update={"is_active": False, "updated_at": _utcnow()})
+    updated = rec.query.model_copy(update={"is_active": False, "updated_at": utcnow()})
     _memory_queries[query_id] = _MemoryQueryRecord(
         user_id=user_id, query=updated, embedding=rec.embedding
     )
@@ -128,7 +118,7 @@ def _create_in_memory(
     payload: FeedQueryCreate,
     user_id: UUID = DEFAULT_DEV_USER_ID,
 ) -> FeedQueryOut:
-    now = _utcnow()
+    now = utcnow()
     query_id = uuid4()
     emb = compute_fallback_embedding(f"{payload.title} {payload.query_text}")
     out = FeedQueryOut(
@@ -146,27 +136,14 @@ def _create_in_memory(
     return out
 
 
-async def _ensure_user(db: AsyncSession, user_id: UUID) -> None:
-    email = "dev@lekt.local" if user_id == DEFAULT_DEV_USER_ID else f"{user_id}@lekt.local"
-    display_name = "Lekt Dev User" if user_id == DEFAULT_DEV_USER_ID else "Lekt User"
-    stmt = (
-        pg_insert(User)
-        .values(
-            id=user_id,
-            email=email,
-            display_name=display_name,
-        )
-        .on_conflict_do_nothing(index_elements=[User.id])
-    )
-    await db.execute(stmt)
-
-
 @router.get("/queries", response_model=list[FeedQueryOut])
 async def list_queries(
     user_id: UUID = Depends(get_current_user_id),
     db: AsyncSession | None = Depends(get_db),
 ) -> list[FeedQueryOut]:
     """List saved feed queries for the current user."""
+    if is_shared_anonymous(user_id):
+        return []  # the tokenless identity owns nothing
     if db is None:
         return _list_in_memory(user_id=user_id)
 
@@ -207,7 +184,7 @@ async def list_queries(
 )
 async def create_query(
     payload: FeedQueryCreate,
-    user_id: UUID = Depends(get_current_user_id),
+    user_id: UUID = Depends(get_writer_user_id),
     x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
     db: AsyncSession | None = Depends(get_db),
 ) -> FeedQueryOut:
@@ -218,10 +195,10 @@ async def create_query(
         return out
 
     query_id = uuid4()
-    now = _utcnow()
-    emb = await embed_text(f"{payload.title} {payload.query_text}")
+    now = utcnow()
+    emb, emb_real = await embed_text_checked(f"{payload.title} {payload.query_text}")
     try:
-        await _ensure_user(db, user_id)
+        await ensure_user(db, user_id)
         row = FeedQuery(
             id=query_id,
             user_id=user_id,
@@ -229,6 +206,7 @@ async def create_query(
             query_text=payload.query_text,
             filters=payload.filters.model_dump(),
             query_embedding=emb,
+            embedding_is_fallback=not emb_real,
             is_active=True,
             created_at=now,
             updated_at=now,
@@ -272,7 +250,7 @@ def _row_to_query_out(row: FeedQuery) -> FeedQueryOut:
 async def update_query(
     query_id: UUID,
     payload: FeedQueryUpdate,
-    user_id: UUID = Depends(get_current_user_id),
+    user_id: UUID = Depends(get_writer_user_id),
     x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
     db: AsyncSession | None = Depends(get_db),
 ) -> FeedQueryOut:
@@ -303,8 +281,10 @@ async def update_query(
         if payload.filters is not None:
             row.filters = payload.filters.model_dump()
         if text_changed:
-            row.query_embedding = await embed_text(f"{row.title} {row.query_text}")
-        row.updated_at = _utcnow()
+            emb, emb_real = await embed_text_checked(f"{row.title} {row.query_text}")
+            row.query_embedding = emb
+            row.embedding_is_fallback = not emb_real
+        row.updated_at = utcnow()
         await db.commit()
         await db.refresh(row)
     except HTTPException:
@@ -324,7 +304,7 @@ async def update_query(
 @router.delete("/queries/{query_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_query(
     query_id: UUID,
-    user_id: UUID = Depends(get_current_user_id),
+    user_id: UUID = Depends(get_writer_user_id),
     x_device_id: str | None = Header(default=None, alias="X-Device-Id"),
     db: AsyncSession | None = Depends(get_db),
 ) -> Response:
@@ -345,7 +325,7 @@ async def delete_query(
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found")
         row.is_active = False
-        row.updated_at = _utcnow()
+        row.updated_at = utcnow()
         await db.commit()
     except HTTPException:
         raise
