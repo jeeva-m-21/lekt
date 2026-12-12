@@ -149,41 +149,9 @@ cd apps/mobile && npx tsc --noEmit -p .
 
 ## 5. Data pipeline (`daily-ingest.yml`)
 
-1. **Harvest.** `fetch_from_sources()` runs every name in `settings.ingest_sources`. A failing source is logged and skipped.
-2. **Admission gate** (`sources/admission.py`) decides **before storing** whether a paper deserves a place: `score = 0.5·significance + 0.5·interest`.
-   - *Significance* = max(community upvotes/points, OpenAlex track record: max author h-index 75% + citations 25%), from `sources/openalex.py`. OpenAlex merges published papers under the venue DOI, so works are matched by the arXiv DOI **or** an arxiv.org location. Don't "fix" this back to DOI-only.
-   - *Interest* = max(category affinity, focus-query term match, semantic ≥ 0.5). Affinity = configured scope at 0.5, raised by readers' saves/likes/expands (last 90 days); skips never create interest.
-   - Outcomes:
-     - **admit**: interest > 0, significance ≥ 0.35 and score ≥ 0.45, or a viral community trend;
-     - **reject**;
-     - **defer**: interesting, but OpenAlex hasn't indexed it yet. Deferred papers wait in `pending_papers`, are re-scored every run, and expire after 14 days.
-   - *Semantic interest* (`admission_reranker_enabled`, Fireworks `qwen3-reranker-8b`, `sources/reranker.py`) only ever RAISES interest. Don't add generic scope queries: a reranker judges "does this answer the query", it isn't a topic classifier (generic queries scored core LLM papers 0.01–0.08). No reader signal means no calls.
-3. **Merge-upsert** (`sources/store.py`). Duplicates collapse by arXiv ID: `sources[]` is a union, `community_upvotes` takes the max, and the first non-empty value wins for metadata.
-4. **Select** (`sources/selection.py`). Trending papers come first, then round-robin by primary category, capped by `MAX_CARDS`.
-5. **Basic card** (`generate_paper_card`) so the feed always has something. It's built from the clean arXiv abstract (`classify_abstract`) or salvaged from sections (`classify_sections`), whichever candidate is cleanest. **The harvest never stores a card that fails the quality gate**: such a paper stays uncarded.
-6. **Repair** (`repair_unfit_cards(db, include_llm=True)`). Unfit non-LLM cards are rebuilt from the abstract. Cards that are still unfit, and LLM cards that fail the gate, are **deleted**. The paper stays and goes back to the uncarded backlog.
-7. **LLM upgrade** (`process_paper_full_pipeline`) of `deterministic-v1` cards, newest published first:
-   - Full text from `fetch_and_parse_paper`: **arxiv.org/html first** (same day), **ar5iv** as a fallback (weeks behind; never make it primary).
-   - The Fireworks LLM must return evidence `{section_id, quote}` for the hook and every bullet. `OverlayPayload` validates it; a malformed answer is re-prompted with the errors.
-   - `verify_card` fuzzy-matches each quote against the full section text and checks that every number appears in the cited text. An ungrounded answer is re-prompted with the failures. At most `MAX_OVERLAY_ATTEMPTS = 3`.
-   - Status: `verified` (first try), `repaired` (after a retry), `abstract_only_fallback` (still failing, i.e. flagged).
-   - `full_document.grounding = {score, checked_claims, ungrounded, attempts, verifier}`.
-   - **Reasoning model** (`minimax-m3p1-flash`): always send `reasoning_effort=settings.fireworks_reasoning_effort` ("low"). Uncapped, it spent ~10.6k of 12k tokens thinking and the JSON came back truncated or missing.
-   - The HTTP timeout is `settings.fireworks_timeout_seconds` (240). A 60 s timeout once made the LLM step fail silently for two weeks.
-   - **Readability lint** (`readability.py`): full-sentence hook, sentences ≤ 32 words, acronyms spelled out, no math in prose. It runs through the same repair loop, and grounding always wins over style. Prompt `v2` (plain-English) is the default; `v1` is the terse original.
-   - An LLM card that fails the quality gate is replaced by the basic card.
-8. **Eval + cache.** `grounding_eval` re-verifies stored cards (it doesn't trust the stored status) and writes the step summary. Then `bump_generation()` invalidates the Redis cache.
+Harvest → admission gate (significance + interest, defer/admit/reject) → merge-upsert → select → basic card → repair → LLM upgrade (grounded, max 3 attempts) → eval + cache bump. Cards failing `card_quality.py` are never stored.
 
-### Card quality gate (`card_quality.py`)
-
-A card is unfit if:
-- the hook is a section heading;
-- it contains author or affiliation text (∗†, emails/URLs, "University of", "Name1,2" superscripts; case-sensitive, so `GPT4` doesn't match);
-- the hook is over 260 characters or under 6 words;
-- a bullet has fewer than 5 words or ends in "( Fig.";
-- the same text appears in several layers, or the hook is repeated as a bullet.
-
-New failure modes get a test built from the real card (`tests/test_card_quality.py`) before the check changes. Non-LLM cards are `summary`, never `verified`. The status isn't shown in the UI.
+**Read [docs/data-pipeline.md](docs/data-pipeline.md) before touching ingest, admission, card generation, the LLM overlay or the quality gate.**
 
 ---
 
@@ -199,52 +167,9 @@ New failure modes get a test built from the real card (`tests/test_card_quality.
 
 ## 7. Subsystems
 
-### Adding a paper source
+Adding a paper source, LLM eval (costs money, R5), Google auth, Redis cache + rate limits, Sentry/Analytics. Auth redirects must be allow-listed; Redis fails open; Sentry scrubs `#token=`.
 
-Current sources: `huggingface` (Daily Papers, upvotes + code links), `hackernews` (arXiv links on HN via Algolia, points as upvotes, 7-day lookback) and `arxiv` (OAI-PMH over `settings.arxiv_categories`). Semantic Scholar is used for citation counts only.
-
-A source is a class in `app/services/sources/<name>.py` with `async fetch(days_back: int) -> list[HarvestedPaper]`:
-- Key records by canonical arXiv ID (`normalize_arxiv_id`); a source without arXiv IDs must map to them or be skipped.
-- Set `source="<name>"`, and put community signal in `upvotes` (it drives selection).
-- Enrich missing metadata via `sources/arxiv_api.py`.
-- Inject an `httpx.AsyncClient`, keep a pure `parse_*()`, and test it with fixture JSON and `httpx.MockTransport`.
-- Register the source in `sources/__init__.py::fetch_from_sources` and in `settings.ingest_sources`, and document it in `app/config.py`.
-
-### LLM eval (`llm_eval.py`)
-
-This runs the real pipeline (no DB writes) on `evals/dataset.json`. It compares the first attempt with the result after the repair loop: pass rate, claim faithfulness, numbers missing from the paper, schema validity, readability, attempts and latency. It **costs money (R5)**.
-
-```bash
-cd apps/api && .venv/bin/python -m app.services.llm_eval --concurrency 4 --prompt v2
-#   → evals/results/latest.json + evals/RESULTS.md
-```
-
-### Auth (Google sign-in)
-
-The OAuth code flow runs **on the API** (`routers/auth.py`) and mints a Lekt session JWT (HS256, `JWT_SECRET`, 30 days); clients never hold a Google secret.
-- Flow: `GET /v1/auth/google/start?redirect_uri=<allow-listed>` → Google → `/v1/auth/google/callback` → `302 <redirect_uri>#token=…`. `GET /v1/auth/me` returns the user.
-- Signing in is optional: with no token the request runs as the shared anonymous user. A token that is sent must be valid. `X-User-Id` is honoured only when `JWT_SECRET` is unset (dev).
-- Redirects must be in `settings.auth_redirect_allowlist` (web `/auth/callback`, `lekt://auth`).
-- SSE `/v1/sync/stream` can't send headers, so it's still anonymous.
-
-### Redis (Upstash): cache + rate limits
-
-`upstash.py` talks REST over httpx. Every call fails open, with a 30 s circuit breaker. With no `UPSTASH_REDIS_REST_URL`/`_TOKEN`, cache and limits are off.
-- **Cache** (`cache.py`): `/v1/stats`, `/v1/papers/{id}`, `/v1/feed?q=`. Only non-personalised responses are cached; the ranked stream feed isn't. Values carry a *generation*, so `bump_generation()` (one `INCR`) invalidates everything. Responses carry `X-Cache: HIT|MISS`. Measured: 4–5× lower server time on a hit (README "Performance & caching").
-- **Rate limits** (`middleware.py`): per IP, 60 s window. `/v1/auth/*` allows 20/min and other `/v1` 240/min; `/health*` is never limited.
-- Every response has `Server-Timing: app;dur=<ms>`.
-- Tests never touch real Redis: `conftest.py` disables it, and `tests/test_redis_layer.py` has a `FakeUpstash`.
-- Render, Supabase and Upstash are all in Ohio. Keep them co-located: a cross-ocean hop (~150 ms per query) costs more than the cache saves.
-
-### Observability (Sentry + Vercel Analytics)
-
-- **Sentry** (org `jeeva-md`; projects `lekt-api` and `lekt-web`). Errors, tracing (10% in production, 100% in dev) and logs.
-  - API: `app/observability.py::init_sentry`, called first in `create_app()`. Off when `SENTRY_DSN` is unset. `tests/conftest.py` sets `SENTRY_DSN=""` so tests never report (`test_test_suite_never_reports_to_sentry`).
-  - Web: `src/instrumentation-client.ts`, `src/sentry.{server,edge}.config.ts`, `src/instrumentation.ts`, `src/app/global-error.tsx`, `withSentryConfig` in `next.config.ts`. Off when `NEXT_PUBLIC_SENTRY_DSN` is unset. Session Replay only on errors (text and media masked).
-  - **Privacy:** `user_info`/`userInfo` collection is off (no IPs or identities). `src/lib/sentryShared.ts` scrubs the `#token=` session JWT from URLs and breadcrumbs: keep it when touching the auth callback.
-  - Readable web stack traces need `SENTRY_AUTH_TOKEN` in the Vercel build env (source map upload). Without it, client frames are minified.
-- **Vercel Web Analytics + Speed Insights**: `<Analytics />` and `<SpeedInsights />` in `src/app/layout.tsx`. They must also be enabled in the Vercel dashboard; locally their scripts 404 (expected).
-- **Product engagement** is first-party: `user_interactions` (like/save/expand/dwell/skip per paper).
+**Read [docs/subsystems.md](docs/subsystems.md) before touching any of these.**
 
 ---
 
