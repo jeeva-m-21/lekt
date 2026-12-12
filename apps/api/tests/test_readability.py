@@ -184,3 +184,14 @@ def test_dataset_and_benchmark_names_are_not_undefined_acronyms() -> None:
     assert undefined_acronyms(card) == []
     # real jargon is still flagged
     assert undefined_acronyms(_card(GOOD_HOOK, method="The KV cache is compressed per head.")) == ["KV"]
+
+
+def test_hooks_over_twenty_words_are_sent_back() -> None:
+    from app.services.readability import readability_issues
+
+    long_hook = ("Researchers show that a carefully tuned sparse attention design can make very long prompts "
+                 "about four times cheaper to serve in production")
+    issues = readability_issues({"hook": {"text": long_hook}})
+    assert any("at most 20" in i for i in issues)
+    short = readability_issues({"hook": {"text": "A sparse attention design makes long prompts four times cheaper to serve."}})
+    assert not any("at most 20" in i for i in short)

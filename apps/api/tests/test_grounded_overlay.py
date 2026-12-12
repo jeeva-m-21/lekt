@@ -290,7 +290,10 @@ def test_prompt_asks_for_professional_depth_in_plain_language() -> None:
     assert "exactly 3 bullets" in p.lower()
     assert "baseline" in p.lower() and "dataset" in p.lower()
     assert "active voice" in p.lower() and "analogy" in p.lower()
-    assert "phone" not in p.lower() and "at most 20 words" not in p
+    assert "phone" not in p.lower()
+    # The only 20-word cap is on the hook (feed review 2026-12-12), never on bullets or sentences.
+    capped = [line for line in p.splitlines() if "20 words" in line]
+    assert capped and all(line.lstrip().startswith("- hook_text") for line in capped)
     assert "3-5 points" in p
 
 

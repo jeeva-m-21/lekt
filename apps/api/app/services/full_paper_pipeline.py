@@ -6,7 +6,7 @@ import json
 import re
 import time
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -63,9 +63,19 @@ WRITING STYLE
 6. No math notation ($...$ or LaTeX) in the hook or in problem, method or limitation bullets: describe the
    idea in words. Results may cite numbers, never equations or matrices.
 7. No marketing language ("novel", "groundbreaking", "paves the way", "significantly"): be specific instead.
-8. Surveys, position papers and tutorials report no new experiments. For them, results_bullets are the
-   paper's main takeaways, written as the authors' conclusions ("The survey finds…", "The authors argue…"),
-   never as measured results; leave metrics empty unless the paper reports numbers.
+8. Fit the four parts to the kind of paper (set paper_type):
+   - "method" (new model, algorithm or system): the default guidance below.
+   - "survey" (also tutorials): problem = the scope and why a map of it is needed now; method = how the survey
+     organizes the field (its taxonomy) and the main families it compares; results = the main takeaways,
+     written as the authors' conclusions ("The survey finds…"), plus the best entry points to read first;
+     limitations = the open problems the authors name and what the survey leaves out.
+   - "benchmark" (also datasets): problem = what capability it tests and why current tests miss it; method =
+     how it is built (sources, size, scoring); results = who wins and by how much, and where models fail;
+     limitations = coverage gaps and threats to validity.
+   - "position": problem = the claim and what it argues against; method = the argument and its evidence;
+     results = the recommendations; limitations = counter-arguments the paper concedes or leaves open.
+   Surveys, position papers and tutorials report no new experiments: never present their takeaways as
+   measured results, and leave metrics empty unless the paper reports numbers.
 9. metrics: "baseline" is the same quantity for the comparison method, in the same unit as "value"
    ("61.2" vs "68.4", "38%" vs "45%"). If the paper gives no comparable number, set baseline to null.
 
@@ -82,7 +92,10 @@ DEPTH (what each part must contain)
 - If the paper truly has less to say for a part, give 2 bullets rather than inventing one.
 
 FIELDS
-- hook_text: ONE plain-English sentence (at most 160 characters): what the paper achieved and why a reader should care.
+- paper_type: one of "method", "survey", "benchmark", "position" (rule 8).
+- hook_text: ONE plain-English sentence of at most 20 words (and 160 characters): what the paper achieved and
+  why a reader should care, ideally with one concrete number. Proofread it: it must be grammatical when read
+  aloud, with no leftover or doubled words.
 - abstract_compact: 3-4 sentences: the problem, the approach, the main result with its number, the main caveat.
 - lead: 2-4 plain words naming the point, e.g. "Faster long prompts".
 - section_guides: for EACH provided section_id, 3-5 points of 2-4 sentences each: the section's key ideas, setup,
@@ -237,6 +250,7 @@ class OverlayPayload(BaseModel):
     model_config = ConfigDict(extra="ignore", coerce_numbers_to_str=True)
     hook_text: str = Field(min_length=1)
     hook_evidence: Evidence | None = None
+    paper_type: Literal["method", "survey", "benchmark", "position"] | None = None
     impact_badge: str | None = None
     scope_tags: list[str] = Field(default_factory=list)
     abstract_compact: str = ""
@@ -482,6 +496,7 @@ async def process_paper_full_pipeline(
         "source": doc.source,
         "source_url": doc.source_url,
         "scope_tags": overlay.get("scope_tags", [])[:4],
+        "paper_type": overlay.get("paper_type") or "method",
         "abstract_compact": overlay.get("abstract_compact") or overlay.get("hook_text", ""),
         "abstract_original": doc.abstract_original,
         "figures": [

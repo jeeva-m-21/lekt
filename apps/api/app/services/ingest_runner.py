@@ -1,10 +1,9 @@
 import asyncio
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -251,6 +250,50 @@ async def harvest_and_generate_cards(
         "cards_skipped_unfit": skipped_unfit,
         "citations_updated": citations_updated,
     }
+
+
+UPGRADE_RETRY_AFTER = timedelta(hours=20)
+UPGRADE_WINDOW_DAYS = 30
+
+
+async def select_cards_for_llm_upgrade(
+    session: AsyncSession, max_cards: int, *, now: datetime | None = None
+) -> list[tuple[Paper, PaperCard]]:
+    """Basic cards to upgrade this run: half the newest, half the oldest still waiting.
+
+    Newest-only picked the 2 cards the same run had just created, so a week of abstract-only cards
+    never got an LLM card. Cards whose last attempt stored nothing (no full text yet, LLM failure)
+    wait ``UPGRADE_RETRY_AFTER`` instead of taking a slot every run.
+    """
+    if max_cards <= 0:
+        return []
+    now = now or datetime.now(timezone.utc)
+    base = (
+        select(Paper, PaperCard)
+        .join(PaperCard, PaperCard.paper_id == Paper.id)
+        .where(
+            PaperCard.full_document.is_(None),
+            Paper.arxiv_id.is_not(None),
+            or_(
+                PaperCard.llm_attempted_at.is_(None),
+                PaperCard.llm_attempted_at < now - UPGRADE_RETRY_AFTER,
+            ),
+        )
+    )
+    def excluding(stmt, ids: set):
+        return stmt.where(Paper.id.not_in(ids)) if ids else stmt
+
+    newest_first = (Paper.published_at.desc(), Paper.ingested_at.desc())
+    rows = (await session.execute(base.order_by(*newest_first).limit((max_cards + 1) // 2))).all()
+    oldest = excluding(
+        base.where(Paper.published_at >= (now - timedelta(days=UPGRADE_WINDOW_DAYS)).date()),
+        {p.id for p, _ in rows},
+    ).order_by(Paper.published_at.asc(), Paper.ingested_at.asc())
+    rows += (await session.execute(oldest.limit(max_cards - len(rows)))).all()
+    if len(rows) < max_cards:  # nothing waiting inside the window: fill with the next newest
+        more = excluding(base, {p.id for p, _ in rows}).order_by(*newest_first)
+        rows += (await session.execute(more.limit(max_cards - len(rows)))).all()
+    return [(p, c) for p, c in rows]
 
 
 async def upgrade_with_llm(session: AsyncSession, limit: int = 25) -> dict[str, int]:

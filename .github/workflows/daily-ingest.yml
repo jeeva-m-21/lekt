@@ -99,13 +99,10 @@ jobs:
                       repair_stats = await repair_unfit_cards(db, include_llm=True)
                       print("Card repair:", repair_stats)
 
-                      rows = (await db.execute(
-                          sa.select(Paper, PaperCard)
-                          .join(PaperCard, PaperCard.paper_id == Paper.id)
-                          .where(PaperCard.full_document.is_(None))
-                          .order_by(Paper.published_at.desc(), Paper.ingested_at.desc())
-                          .limit(max_cards)
-                      )).all()
+                      # Half the newest basic cards, half the oldest still waiting; a card whose
+                      # last attempt stored nothing waits a day (ingest_runner docstring).
+                      from app.services.ingest_runner import select_cards_for_llm_upgrade
+                      rows = await select_cards_for_llm_upgrade(db, max_cards)
 
                   sem = asyncio.Semaphore(4)
 
@@ -123,17 +120,31 @@ jobs:
 
                   outcomes = await asyncio.gather(*(run_one(p, c) for p, c in rows))
 
+                  from datetime import datetime, timezone
+                  from app.services.card_quality import card_quality_issues
+
+                  async def mark_attempt(card):
+                      card.llm_attempted_at = datetime.now(timezone.utc)
+                      await db.commit()
+
                   upgraded = 0
                   grounded = 0
                   for paper, card, result, exc in outcomes:
                       if exc is not None:
                           print(f"Skipped {paper.arxiv_id}: {type(exc).__name__}: {exc}")
+                          await mark_attempt(card)
                           continue
                       if not result:
                           print(f"No full text for {paper.arxiv_id} yet; kept its basic card")
+                          await mark_attempt(card)
                           continue
                       if regenerate and result["verification_status"] not in ("verified", "repaired"):
                           print(f"Kept old card for {paper.arxiv_id}: new one was {result['verification_status']}")
+                          continue
+                      unfit = card_quality_issues(result, require_all_layers=True)
+                      if unfit:
+                          print(f"Kept basic card for {paper.arxiv_id}: LLM card unfit: {unfit[:3]}")
+                          await mark_attempt(card)
                           continue
                       try:
                           card.hook = result["hook"]

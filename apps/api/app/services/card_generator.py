@@ -4,9 +4,7 @@ import re
 from typing import Any
 from uuid import UUID, uuid4
 
-
-from app.config import settings
-
+from app.config import settings  # noqa: F401  (tests patch card_generator.settings)
 from app.schemas import (
     CardLayer,
     CitationSpan,

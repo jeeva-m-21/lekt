@@ -45,8 +45,13 @@ def _bullets(card: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
-def card_quality_issues(card: dict[str, Any]) -> list[str]:
-    """Empty list = fit to show. Accepts a card dict (PaperCardContent.model_dump() or DB row JSON)."""
+def card_quality_issues(card: dict[str, Any], *, require_all_layers: bool = False) -> list[str]:
+    """Empty list = fit to show. Accepts a card dict (PaperCardContent.model_dump() or DB row JSON).
+
+    ``require_all_layers`` is for LLM cards, which read the whole paper: an empty Problem, Method,
+    Results or Caveats section there is a dead tab and a reason to open the PDF. Basic (abstract)
+    cards may leave a section empty; the clients hide empty sections.
+    """
     issues: list[str] = []
     hook = str((card.get("hook") or {}).get("text") or "").strip()
     if _HEADING_RE.match(hook):
@@ -61,6 +66,10 @@ def card_quality_issues(card: dict[str, Any]) -> list[str]:
     bullets = _bullets(card)
     if not bullets:
         issues.append("card has no bullets")
+    if require_all_layers:
+        for layer in _LAYERS:
+            if not (card.get(layer) or {}).get("bullets"):
+                issues.append(f"{layer}: empty section")
     seen: dict[str, str] = {}
     for layer, text in bullets:
         key = re.sub(r"\W+", " ", text.lower()).strip()

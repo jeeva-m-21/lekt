@@ -192,3 +192,16 @@ def test_hot_score_puts_fresh_papers_first() -> None:
     assert hot_score(upvotes=5, citations=0, age_days=3) > old_classic
     # same day: community signal still decides
     assert hot_score(upvotes=50, citations=0, age_days=2) > hot_score(upvotes=2, citations=0, age_days=2)
+
+
+def test_hot_score_ranks_abstract_only_cards_behind_full_cards() -> None:
+    """Feed review 2026-12-12: all 16 failed (summary) cards from 2-4 Dec sat in the first 50."""
+    from app.services.stream_feed import hot_score
+
+    full_week_old = hot_score(upvotes=0, citations=0, age_days=7, status="verified")
+    summary_today = hot_score(upvotes=0, citations=0, age_days=0, status="summary")
+    assert full_week_old > summary_today
+    # a repair costs about a day, no more
+    assert hot_score(upvotes=0, citations=0, age_days=0, status="repaired") > hot_score(
+        upvotes=0, citations=0, age_days=2, status="verified"
+    )

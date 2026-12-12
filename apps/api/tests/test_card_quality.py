@@ -75,3 +75,19 @@ def test_model_names_with_digits_are_not_author_superscripts() -> None:
     card = _card(GOOD_HOOK, {"problem": ["Long contexts make attention slow and memory hungry."],
                              "results": [results]})
     assert card_quality_issues(card) == []
+
+
+def test_llm_cards_need_every_section() -> None:
+    """Feed review 2026-12-12: an empty Results/Caveats tab is a dead end that sends readers to the PDF."""
+    from app.services.card_quality import card_quality_issues
+
+    bullet = {"lead": "x", "text": "The model halves memory use on long documents."}
+    card = {
+        "hook": {"text": "A cache trick halves the memory long-context models need at inference time."},
+        "problem": {"bullets": [bullet]},
+        "method": {"bullets": [{"lead": "y", "text": "It stores keys in four bits with a learned scale."}]},
+        "results": {"bullets": []},
+        "limitations": {"bullets": [{"lead": "z", "text": "Only tested on two English benchmarks so far."}]},
+    }
+    assert card_quality_issues(card) == []  # a basic (abstract) card may leave a section empty
+    assert card_quality_issues(card, require_all_layers=True) == ["results: empty section"]

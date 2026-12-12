@@ -48,7 +48,9 @@ async def repair_unfit_cards(
 
     stats = {"checked": len(rows), "unfit": 0, "rebuilt": 0, "still_unfit": 0, "deleted": 0}
     for paper, card in rows:
-        issues = card_quality_issues(stored_card(card))
+        issues = card_quality_issues(
+            stored_card(card), require_all_layers=card.full_document is not None
+        )
         if not issues:
             continue
         stats["unfit"] += 1

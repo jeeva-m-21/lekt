@@ -19,13 +19,22 @@ _WORD_RE = re.compile(r"[a-z0-9]+")
 HOT_UPVOTE_WEIGHT = 0.35
 HOT_CITATION_WEIGHT = 0.25
 HOT_AGE_PENALTY_PER_DAY = 0.3
+# Card quality, in days of freshness: a repaired card ranks like one a day older; an abstract-only
+# card (deterministic `summary`, or an LLM card that never grounded) like one ten days older, so
+# a week of failed cards no longer fills the first screen (16 of the first 47 on 2026-12-12).
+HOT_STATUS_PENALTY_DAYS: dict[str, float] = {
+    "repaired": 1.0,
+    "summary": 10.0,
+    "abstract_only_fallback": 10.0,
+}
 
 
-def hot_score(*, upvotes: int, citations: int, age_days: int) -> float:
+def hot_score(*, upvotes: int, citations: int, age_days: int, status: str | None = None) -> float:
+    penalty_days = HOT_STATUS_PENALTY_DAYS.get(status or "", 0.0)
     return (
         math.log1p(max(upvotes, 0)) * HOT_UPVOTE_WEIGHT
         + math.log1p(max(citations, 0)) * HOT_CITATION_WEIGHT
-        - max(age_days, 0) * HOT_AGE_PENALTY_PER_DAY
+        - (max(age_days, 0) + penalty_days) * HOT_AGE_PENALTY_PER_DAY
     )
 
 

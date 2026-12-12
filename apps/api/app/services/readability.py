@@ -11,6 +11,8 @@ import re
 from typing import Any
 
 MAX_SENTENCE_WORDS = 32
+# Feed review 2026-12-12: 9 of 23 recent hooks ran over 20 words; the hook decides attention in seconds.
+MAX_HOOK_WORDS = 20
 COMMON_ACRONYMS = {
     "AI", "ML", "LLM", "LLMs", "GPU", "GPUs", "CPU", "CPUs", "TPU", "API", "APIs", "NLP", "RL", "CNN",
     "CNNs", "RNN", "URL", "PDF", "HTML", "JSON", "SQL", "RAM", "IO", "ID", "IDs", "US", "UK", "EU",
@@ -104,6 +106,8 @@ def readability_issues(card: dict[str, Any]) -> list[str]:
     if ";" in hook or _LABEL_START_RE.match(hook) or hook_words < 6:
         issues.append("hook: write one full sentence (who/what + verb + why it matters), not fragments "
                       "joined by ':' or ';'")
+    elif hook_words > MAX_HOOK_WORDS:
+        issues.append(f"hook: {hook_words} words; say it in at most {MAX_HOOK_WORDS}")
     for field, text in card_fields(card):
         for sent in _sentences(text):
             n = len(_words(sent))
