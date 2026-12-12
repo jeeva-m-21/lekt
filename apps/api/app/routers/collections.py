@@ -112,7 +112,13 @@ def _create_in_memory(
     user_id: UUID = DEFAULT_DEV_USER_ID,
 ) -> CollectionOut:
     col_id = payload.id or uuid4()
-    if col_id in _memory_collections and _memory_collections[col_id].user_id == user_id:
+    if col_id in _memory_collections and _memory_collections[col_id].user_id != user_id:
+        # The id belongs to another user: never overwrite (or reveal) their collection.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Collection id is already in use",
+        )
+    if col_id in _memory_collections:
         existing = _memory_collections[col_id].collection
         updated = existing.model_copy(
             update={
@@ -287,12 +293,22 @@ async def create_collection(
                     "is_deleted": False,
                     "updated_at": now,
                 },
+                # Only the owner may update an existing id; another user's row is left untouched.
+                where=Collection.user_id == user_id,
             )
             .returning(Collection)
         )
         result = await db.execute(stmt)
-        row = result.scalar_one()
+        row = result.scalar_one_or_none()
+        if row is None:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Collection id is already in use",
+            )
         await db.commit()
+    except HTTPException:
+        raise
     except (SQLAlchemyError, OSError):
         await db.rollback()
         if settings.db_fallback_to_mock:

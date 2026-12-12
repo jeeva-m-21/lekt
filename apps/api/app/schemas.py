@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl, model_validator
@@ -144,8 +144,9 @@ class InteractionEvent(BaseModel):
 
 
 class InteractionBatchRequest(BaseModel):
-    device_id: str = Field(min_length=1)
-    events: list[InteractionEvent] = Field(min_length=1)
+    device_id: str = Field(min_length=1, max_length=128)
+    # Bounded so one request can't insert an unlimited number of rows; clients send in chunks.
+    events: list[InteractionEvent] = Field(min_length=1, max_length=1000)
 
 
 class InteractionBatchResponse(BaseModel):
@@ -190,8 +191,8 @@ class CollectionCreate(BaseModel):
 
 class CollectionItemUpsert(BaseModel):
     paper_id: UUID
-    note_markdown: str | None = None
-    tags: list[str] = Field(default_factory=list)
+    note_markdown: str | None = Field(default=None, max_length=20_000)
+    tags: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=50)
 
 
 class CollectionItemOut(BaseModel):

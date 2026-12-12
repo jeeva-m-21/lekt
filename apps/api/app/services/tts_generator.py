@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 from pathlib import Path
 
@@ -127,7 +128,13 @@ async def synthesize_dialogue_mp3(
         if fallback_bytes:
             audio_parts = [fallback_bytes]
 
-    out_path.write_bytes(b"".join(audio_parts))
+    audio = b"".join(audio_parts)
+    if not audio:
+        raise RuntimeError("TTS produced no audio")
+    # Write to a temp file and rename: a concurrent request never serves a half-written mp3.
+    tmp_path = out_path.with_suffix(f".{os.getpid()}.{id(audio)}.tmp")
+    tmp_path.write_bytes(audio)
+    os.replace(tmp_path, out_path)
     duration_sec = max(15, round((total_words / 155.0) * 60))
     return out_path, duration_sec
 

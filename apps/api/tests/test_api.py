@@ -143,6 +143,14 @@ async def test_interactions_batch_validates_payload(client: AsyncClient) -> None
 async def test_interactions_batch_db_path_uses_on_conflict_do_nothing() -> None:
     event_id_1 = uuid4()
     event_id_2 = uuid4()
+    paper_id_1 = uuid4()
+    paper_id_2 = uuid4()
+
+    # 1st execute: which paper ids exist (both do)
+    known_scalars = MagicMock()
+    known_scalars.all.return_value = [paper_id_1, paper_id_2]
+    known_result = MagicMock()
+    known_result.scalars.return_value = known_scalars
 
     scalars_mock = MagicMock()
     scalars_mock.all.return_value = [event_id_1]
@@ -150,7 +158,7 @@ async def test_interactions_batch_db_path_uses_on_conflict_do_nothing() -> None:
     exec_result.scalars.return_value = scalars_mock
 
     fake_db = AsyncMock()
-    fake_db.execute.side_effect = [MagicMock(), exec_result]
+    fake_db.execute.side_effect = [known_result, MagicMock(), exec_result]
 
     async def _override_db():
         yield fake_db
@@ -165,13 +173,13 @@ async def test_interactions_batch_db_path_uses_on_conflict_do_nothing() -> None:
                 "events": [
                     {
                         "id": str(event_id_1),
-                        "paper_id": str(uuid4()),
+                        "paper_id": str(paper_id_1),
                         "interaction_type": "like",
                         "client_ts": "2026-11-25T08:00:00Z",
                     },
                     {
                         "id": str(event_id_2),
-                        "paper_id": str(uuid4()),
+                        "paper_id": str(paper_id_2),
                         "interaction_type": "skip",
                         "client_ts": "2026-11-25T08:00:02Z",
                     },
@@ -181,5 +189,53 @@ async def test_interactions_batch_db_path_uses_on_conflict_do_nothing() -> None:
 
     assert resp.status_code == 200
     assert resp.json() == {"accepted": 1, "duplicates": 1, "total": 2}
-    assert fake_db.execute.await_count == 2
+    assert fake_db.execute.await_count == 3
     fake_db.commit.assert_awaited_once()
+
+
+async def test_interactions_batch_db_path_drops_unknown_papers_instead_of_whole_batch() -> None:
+    known_paper = uuid4()
+    known_scalars = MagicMock()
+    known_scalars.all.return_value = [known_paper]
+    known_result = MagicMock()
+    known_result.scalars.return_value = known_scalars
+
+    event_ok = uuid4()
+    inserted_scalars = MagicMock()
+    inserted_scalars.all.return_value = [event_ok]
+    inserted_result = MagicMock()
+    inserted_result.scalars.return_value = inserted_scalars
+
+    fake_db = AsyncMock()
+    fake_db.execute.side_effect = [known_result, MagicMock(), inserted_result]
+
+    async def _override_db():
+        yield fake_db
+
+    app.dependency_overrides[get_db] = _override_db
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp = await ac.post(
+            "/v1/interactions/batch",
+            json={
+                "device_id": "web-1",
+                "events": [
+                    {
+                        "id": str(event_ok),
+                        "paper_id": str(known_paper),
+                        "interaction_type": "like",
+                        "client_ts": "2026-11-25T08:00:00Z",
+                    },
+                    {
+                        "id": str(uuid4()),
+                        "paper_id": str(uuid4()),  # not in the papers table
+                        "interaction_type": "like",
+                        "client_ts": "2026-11-25T08:00:01Z",
+                    },
+                ],
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"accepted": 1, "duplicates": 1, "total": 2}
+    fake_db.rollback.assert_not_awaited()

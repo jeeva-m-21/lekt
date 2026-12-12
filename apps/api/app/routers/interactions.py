@@ -191,6 +191,47 @@ async def ingest_interactions_batch(
         return resp
 
     unique_events = _dedupe_batch(payload.events)
+
+    try:
+        # One unknown paper id (a mock-feed card, a deleted paper) would make the whole INSERT
+        # fail on the papers FK, and the batch would silently land only in process memory.
+        # Keep the events whose paper exists; the rest count as not accepted.
+        wanted_ids = list({ev.paper_id for ev in unique_events})
+        known = await db.execute(select(Paper.id).where(Paper.id.in_(wanted_ids)))
+        known_ids = set(known.scalars().all())
+        # A feed query may only be attributed (and its taste vector updated) by its owner.
+        query_ids = list({ev.feed_query_id for ev in unique_events if ev.feed_query_id})
+        owned_query_ids: set[UUID] = set()
+        if query_ids:
+            owned = await db.execute(
+                select(FeedQuery.id).where(
+                    FeedQuery.id.in_(query_ids), FeedQuery.user_id == user_id
+                )
+            )
+            owned_query_ids = set(owned.scalars().all())
+    except (SQLAlchemyError, OSError):
+        await db.rollback()
+        if settings.db_fallback_to_mock:
+            resp = _accept_in_memory(payload.events, user_id=user_id)
+            if resp.accepted > 0:
+                await sync_bus.publish(user_id=user_id, source_device_id=payload.device_id)
+            return resp
+        raise
+
+    unique_events = [
+        ev.model_copy(
+            update={
+                "feed_query_id": ev.feed_query_id
+                if ev.feed_query_id in owned_query_ids
+                else None
+            }
+        )
+        for ev in unique_events
+        if ev.paper_id in known_ids
+    ]
+    if not unique_events:
+        return InteractionBatchResponse(accepted=0, duplicates=total, total=total)
+
     rows = [
         {
             "id": ev.id,
@@ -255,7 +296,7 @@ async def ingest_interactions_batch(
                 )
                 if ev.feed_query_id is not None:
                     fq = await db.get(FeedQuery, ev.feed_query_id)
-                    if fq is not None:
+                    if fq is not None and fq.user_id == user_id:
                         q_vec = list(fq.taste_vector) if fq.taste_vector else None
                         fq.taste_vector = update_taste_vector(
                             q_vec,

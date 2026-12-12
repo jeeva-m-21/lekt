@@ -290,6 +290,7 @@ def _serve_mock_feed(
     seed: str | None = None,
     categories: list[str] | None = None,
     q: str | None = None,
+    user_id: UUID = DEFAULT_DEV_USER_ID,
 ) -> FeedResponse:
     if categories or (q and q.strip()):
         items = [
@@ -304,7 +305,7 @@ def _serve_mock_feed(
     query_ctx = get_memory_query(query_id) if query_id is not None else None
     taste_vec = (
         (get_memory_query_taste(query_id) if query_id is not None else None)
-        or get_memory_user_taste(DEFAULT_DEV_USER_ID)
+        or get_memory_user_taste(user_id)
     )
 
     if query_ctx is None and mode == "balanced" and taste_vec is None:
@@ -401,7 +402,10 @@ async def get_paper_audio(
         limitations_bullets=list((card.limitations or {}).get("bullets", [])),
         existing_script=card.audio_script,
     )
-    out_path, _duration = await synthesize_dialogue_mp3(str(paper.id), turns)
+    try:
+        out_path, _duration = await synthesize_dialogue_mp3(str(paper.id), turns)
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="Audio is unavailable right now")
     card.audio_script = format_dialogue_script(turns)
     card.audio_url = f"/v1/audio/{paper.id}.mp3"
     await db.commit()
@@ -536,6 +540,7 @@ async def get_feed(
     seed: str | None = None,
     categories: str | None = Query(default=None, description="Comma-separated arXiv categories"),
     q: str | None = Query(default=None, max_length=200, description="Full-text search"),
+    user_id: UUID = Depends(get_current_user_id),
     db: AsyncSession | None = Depends(get_db),
 ) -> FeedResponse:
     """Return ranked paper cards for the feed, falling back to mock_cards.json when empty/dev."""
@@ -551,6 +556,7 @@ async def get_feed(
             seed=seed,
             categories=wanted_cats,
             q=search,
+            user_id=user_id,
         )
 
     if search:
@@ -580,7 +586,8 @@ async def get_feed(
             if not settings.db_fallback_to_mock:
                 raise
             return _serve_mock_feed(
-                query_id=None, cursor=cursor, limit=limit, mode=mode, categories=wanted_cats, q=search
+                query_id=None, cursor=cursor, limit=limit, mode=mode, categories=wanted_cats, q=search,
+                user_id=user_id,
             )
         return JSONResponse(value, headers={"X-Cache": "HIT" if hit else "MISS"})
 
@@ -620,8 +627,16 @@ async def get_feed(
                 _feed_cache_entries = []
 
         if query_id is not None:
-            fq_row = await db.get(FeedQuery, query_id)
-        user_row = await db.get(User, DEFAULT_DEV_USER_ID)
+            # Only the owner's stream may steer ranking (and leak its title via the reason text).
+            fq_row = await db.scalar(
+                select(FeedQuery).where(
+                    FeedQuery.id == query_id,
+                    FeedQuery.user_id == user_id,
+                    FeedQuery.is_active.is_(True),
+                )
+            )
+        # Rank with the caller's own taste vector, not the shared anonymous user's.
+        user_row = await db.get(User, user_id)
     except (SQLAlchemyError, OSError):
         if settings.db_fallback_to_mock:
             return _serve_mock_feed(
@@ -633,6 +648,7 @@ async def get_feed(
                 seed=seed,
                 categories=wanted_cats,
                 q=search,
+                user_id=user_id,
             )
         raise
 
@@ -646,6 +662,7 @@ async def get_feed(
             seed=seed,
             categories=wanted_cats,
             q=search,
+            user_id=user_id,
         )
 
     filters = (

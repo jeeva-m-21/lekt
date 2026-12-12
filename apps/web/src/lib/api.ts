@@ -129,12 +129,14 @@ export async function fetchCollections(): Promise<CollectionRecord[] | null> {
           typeof (c as CollectionRecord).name === "string"
       );
     }
-    if (
-      typeof data === "object" &&
-      data !== null &&
-      Array.isArray((data as { items?: unknown }).items)
-    ) {
-      return (data as { items: unknown[] }).items.filter(
+    // The API answers { collections: [...], paper_collections: {...} } (CollectionsListResponse).
+    const list =
+      typeof data === "object" && data !== null
+        ? ((data as { collections?: unknown }).collections ??
+          (data as { items?: unknown }).items)
+        : undefined;
+    if (Array.isArray(list)) {
+      return (list as unknown[]).filter(
         (c): c is CollectionRecord =>
           typeof c === "object" &&
           c !== null &&
@@ -165,7 +167,7 @@ export async function savePaperToCollection(
         signal: controller.signal,
         body: JSON.stringify({
           paper_id: paperId,
-          note,
+          note_markdown: note,
           tags,
         }),
       }

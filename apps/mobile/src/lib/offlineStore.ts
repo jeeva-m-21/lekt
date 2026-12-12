@@ -272,14 +272,19 @@ export async function getOutboxCount(): Promise<number> {
   return events.length;
 }
 
+const OUTBOX_FLUSH_BATCH = 200;
+
 export async function flushOutbox(
   apiUrl: string,
   deviceId: string = DEFAULT_MOBILE_DEVICE_ID
 ): Promise<FlushOutboxResult> {
-  const events = await getOutboxEvents();
-  if (events.length === 0) {
+  const queued = await getOutboxEvents();
+  if (queued.length === 0) {
     return { flushed: 0, remaining: 0 };
   }
+  // The API caps a batch at 1000 events; send the oldest chunk, the rest goes on the next flush.
+  const events = queued.slice(0, OUTBOX_FLUSH_BATCH);
+  const left = queued.length - events.length;
 
   const baseUrl = apiUrl.replace(/\/$/, "");
   try {
@@ -298,7 +303,7 @@ export async function flushOutbox(
 
     if (res.status === 401) reportUnauthorized();
     if (!res.ok) {
-      return { flushed: 0, remaining: events.length };
+      return { flushed: 0, remaining: queued.length };
     }
 
     const db = await getDatabase();
@@ -309,9 +314,9 @@ export async function flushOutbox(
       }
     }
 
-    return { flushed: events.length, remaining: 0 };
+    return { flushed: events.length, remaining: left };
   } catch {
     // Offline or unreachable: keep events safely queued in outbox
-    return { flushed: 0, remaining: events.length };
+    return { flushed: 0, remaining: queued.length };
   }
 }

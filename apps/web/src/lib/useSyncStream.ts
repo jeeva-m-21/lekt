@@ -7,6 +7,9 @@ export interface SyncStreamEventPayload {
   type?: string;
   event?: string;
   device_id?: string;
+  /** What the API actually sends (app/services/sync_bus.py). */
+  source_device_id?: string | null;
+  server_ts?: string;
   ts?: string;
 }
 
@@ -41,6 +44,10 @@ export function useSyncStream({
     let retryDelayMs = MIN_RECONNECT_MS;
     let disposed = false;
 
+    // Skip the echo of this device's own writes.
+    const isOwnEvent = (p: SyncStreamEventPayload) =>
+      (p.source_device_id ?? p.device_id) === deviceId;
+
     const handleDeltaData = (rawData: string) => {
       let payload: SyncStreamEventPayload = {};
       try {
@@ -50,7 +57,7 @@ export function useSyncStream({
       } catch {
         payload = {};
       }
-      if (payload.device_id && payload.device_id === deviceId) {
+      if (isOwnEvent(payload)) {
         return;
       }
       onDeltaRef.current(payload);
@@ -83,7 +90,7 @@ export function useSyncStream({
             parsed.type === "delta_available" ||
             parsed.event === "delta_available"
           ) {
-            if (parsed.device_id && parsed.device_id === deviceId) {
+            if (isOwnEvent(parsed)) {
               return;
             }
             onDeltaRef.current(parsed);
