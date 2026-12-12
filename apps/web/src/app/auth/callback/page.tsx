@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LektMark } from "@/components/brand/LektMark";
-import { setSessionToken } from "@/lib/auth";
+import { getDeviceId } from "@/lib/api";
+import { consumeAuthState, mergeGuestIntoSession, setSessionToken } from "@/lib/auth";
 
 const ERRORS: Record<string, string> = {
   access_denied: "Sign-in was cancelled.",
   google_identity_rejected: "Google couldn't verify this account (is the email verified?).",
   google_exchange_failed: "Google sign-in failed. Please try again.",
+  state_mismatch: "This sign-in link wasn't started here. Please sign in again.",
 };
 
 export default function AuthCallbackPage() {
@@ -20,7 +22,8 @@ export default function AuthCallbackPage() {
     // Drop the token from the address bar / history right away.
     window.history.replaceState(null, "", window.location.pathname);
     const token = params.get("token");
-    if (token && setSessionToken(token)) {
+    const stateOk = consumeAuthState(params.get("state"));
+    if (token && stateOk && setSessionToken(token)) {
       let back = "/feed";
       try {
         back = window.sessionStorage.getItem("lekt-auth-return") || "/feed";
@@ -28,10 +31,12 @@ export default function AuthCallbackPage() {
       } catch {
         /* ignore */
       }
-      router.replace(back.startsWith("/") ? back : "/feed");
+      // Same-origin paths only: "//host" would be protocol-relative.
+      const safe = back.startsWith("/") && !back.startsWith("//") ? back : "/feed";
+      void mergeGuestIntoSession(getDeviceId()).finally(() => router.replace(safe));
       return;
     }
-    const code = params.get("error") ?? "unknown";
+    const code = token && !stateOk ? "state_mismatch" : (params.get("error") ?? "unknown");
     setError(ERRORS[code] ?? "Sign-in failed. Please try again.");
   }, [router]);
 

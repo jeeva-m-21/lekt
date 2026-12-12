@@ -14,7 +14,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
-import { getApiBaseUrl } from "@/lib/api";
+import { getApiBaseUrl, sendInteraction } from "@/lib/api";
 import {
   buildFullPaperViewModel,
   type PaperFigure,
@@ -133,14 +133,28 @@ export function FullPaperView({ item }: FullPaperViewProps) {
   const getSectionMode = (sectionId: string): DisclosureMode =>
     sectionOverrides[sectionId] ?? globalMode;
 
+  // Measures how often the compact text isn't enough and the reader switches to the original.
+  const loggedOriginal = useRef(false);
+  const logOriginal = (mode: DisclosureMode, detail: string) => {
+    if (mode !== "original" || loggedOriginal.current) return;
+    loggedOriginal.current = true;
+    void sendInteraction(paper.id, "open_original", { detail });
+  };
+
   const setGlobalAndClearOverrides = (mode: DisclosureMode) => {
     setGlobalMode(mode);
     setSectionOverrides({});
+    logOriginal(mode, "all");
   };
 
   const toggleSectionMode = (sectionId: string, mode: DisclosureMode) => {
     setSectionOverrides((prev) => ({ ...prev, [sectionId]: mode }));
+    logOriginal(mode, sectionId.slice(0, 64));
   };
+
+  useEffect(() => {
+    void sendInteraction(paper.id, "open_full_text");
+  }, [paper.id]);
 
   useEffect(() => {
     try {
@@ -384,6 +398,7 @@ export function FullPaperView({ item }: FullPaperViewProps) {
                 href={paper.oa_pdf_url}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => void sendInteraction(paper.id, "open_pdf", { detail: "reader" })}
                 className="hidden items-center gap-1 rounded-lg border border-borderSubtle px-2.5 py-1 text-[12px] font-medium text-textSecondary transition-colors hover:text-textPrimary sm:inline-flex"
               >
                 <span>PDF</span>

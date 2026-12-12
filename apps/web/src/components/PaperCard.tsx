@@ -13,21 +13,21 @@ import {
   Play,
   ThumbsUp,
 } from "lucide-react";
-import type { FeedItem } from "@lekt/shared";
+import {
+  cardReadMinutes,
+  filledCardLayers,
+  isAbstractOnly,
+  type CardLayerKey,
+  type FeedItem,
+  type InteractionType,
+} from "@lekt/shared";
 import { getApiBaseUrl } from "@/lib/api";
 import { FigureLightbox } from "./FigureLightbox";
 
 const loggedDwellIds = new Set<string>();
 const DWELL_THRESHOLD_MS = 4000;
 
-type PmrcTab = "problem" | "method" | "results" | "limitations";
-
-const PMRC_TABS: ReadonlyArray<{ key: PmrcTab; label: string }> = [
-  { key: "problem", label: "Problem" },
-  { key: "method", label: "Method" },
-  { key: "results", label: "Results" },
-  { key: "limitations", label: "Caveats" },
-];
+type PmrcTab = CardLayerKey;
 
 interface PaperCardProps {
   item: FeedItem;
@@ -44,6 +44,8 @@ interface PaperCardProps {
   onToggleBookmark: () => void;
   onToggleSave: () => void;
   onMuteTopic?: () => void;
+  /** Reader events (section views, PDF opens, audio) that measure whether the card was enough. */
+  onEvent?: (type: InteractionType, detail?: string) => void;
 }
 
 export function PaperCard({
@@ -61,12 +63,17 @@ export function PaperCard({
   onToggleBookmark,
   onToggleSave,
   onMuteTopic,
+  onEvent,
 }: PaperCardProps) {
   const { paper, card } = item;
+  const tabs = filledCardLayers(card);
+  const abstractOnly = isAbstractOnly(card);
+  const cardMinutes = cardReadMinutes(card);
+  const viewedSections = useRef(new Set<string>());
 
   const cardRef = useRef<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [activeTab, setActiveTab] = useState<PmrcTab>("problem");
+  const [activeTab, setActiveTab] = useState<PmrcTab>(tabs[0]?.key ?? "problem");
   const [audioOpen, setAudioOpen] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioElapsed, setAudioElapsed] = useState(0);
@@ -129,14 +136,21 @@ export function PaperCard({
     }
   }, [audioPlaying, audioOpen]);
 
+  const selectTab = (tab: PmrcTab) => {
+    setActiveTab(tab);
+    if (!viewedSections.current.has(tab)) {
+      viewedSections.current.add(tab);
+      onEvent?.("section_view", tab);
+    }
+  };
+
   const expandWithTab = (tab?: PmrcTab) => {
+    if (tab && !tabs.some((t) => t.key === tab)) return; // that section is empty on this card
     if (!expanded) {
       onExpand?.();
     }
     setExpanded(true);
-    if (tab) {
-      setActiveTab(tab);
-    }
+    selectTab(tab ?? activeTab);
   };
 
   const handleCardKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -179,7 +193,7 @@ export function PaperCard({
   const bullets = currentLayer.bullets.slice(0, 3);
   const audioProgressPct = Math.min(
     100,
-    Math.round((audioElapsed / card.audio_duration_sec) * 100)
+    Math.round((audioElapsed / Math.max(1, audioDuration)) * 100)
   );
 
   const formatSeconds = (sec: number) => {
@@ -214,6 +228,12 @@ export function PaperCard({
               <span>{authorSummary}</span>
               <span className="mx-1.5">·</span>
               <span className="tabular-nums">{year}</span>
+              {abstractOnly && (
+                <span title="Written from the abstract; the full-text card isn't ready yet">
+                  <span className="mx-1.5">·</span>
+                  <span>Abstract only</span>
+                </span>
+              )}
             </span>
             {sourceBadges.map((badge) => (
               <span
@@ -283,7 +303,7 @@ export function PaperCard({
         )}
 
         {/* 4. Progressive Disclosure: PMRC Breakdown (Hidden until expanded) */}
-        {expanded && (
+        {expanded && tabs.length > 0 && (
           <div className="mt-5 border-t border-borderSubtle pt-4">
             {/* Segmented Pill Control */}
             <div
@@ -291,7 +311,7 @@ export function PaperCard({
               aria-label="Paper breakdown"
               className="inline-flex rounded-lg bg-elevated p-1"
             >
-              {PMRC_TABS.map((tab) => {
+              {tabs.map((tab) => {
                 const selected = activeTab === tab.key;
                 return (
                   <button
@@ -299,7 +319,7 @@ export function PaperCard({
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => setActiveTab(tab.key)}
+                    onClick={() => selectTab(tab.key)}
                     className={`rounded-md px-2.5 py-1 text-[12px] font-medium lekt-ease transition-all duration-150 ${
                       selected
                         ? "bg-surface text-textPrimary shadow-sm"
@@ -374,9 +394,11 @@ export function PaperCard({
                 if (Number.isFinite(dur) && dur > 0) setAudioDuration(Math.round(dur));
               }}
               onTimeUpdate={(e) => setAudioElapsed(Math.floor(e.currentTarget.currentTime))}
+              onPlay={() => onEvent?.("audio_play")}
               onEnded={() => {
                 setAudioPlaying(false);
                 setAudioElapsed(0);
+                onEvent?.("audio_complete");
               }}
             />
             <button
@@ -419,18 +441,21 @@ export function PaperCard({
                   : "bg-elevated/70 text-textPrimary hover:bg-elevated"
               }`}
             >
-              <span>{paper.read_time_minutes ? `Read · ${paper.read_time_minutes}m` : "Read"}</span>
+              <span>Read</span>
             </button>
 
+            {tabs.length > 0 && (
             <button
               type="button"
               onClick={() => {
                 if (!expanded) {
-                  onExpand?.();
+                  expandWithTab();
+                } else {
+                  setExpanded(false);
                 }
-                setExpanded((v) => !v);
               }}
               aria-expanded={expanded}
+              title={`About ${cardMinutes} min to read the card`}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium lekt-ease transition-all duration-150 active:scale-[0.96] ${
                 expanded
                   ? "bg-elevated text-textPrimary"
@@ -438,12 +463,16 @@ export function PaperCard({
               }`}
             >
               <span>Breakdown</span>
+              <span className="font-mono text-[11px] tabular-nums text-textMuted">
+                {cardMinutes}m
+              </span>
               <ChevronDown
                 className={`h-3.5 w-3.5 lekt-ease transition-transform duration-200 ${
                   expanded ? "rotate-180" : ""
                 }`}
               />
             </button>
+            )}
 
             <button
               type="button"
@@ -530,6 +559,7 @@ export function PaperCard({
                 href={paper.oa_pdf_url}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => onEvent?.("open_pdf")}
                 aria-label="Open PDF"
                 title="Open PDF"
                 className="flex h-8 w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 items-center justify-center rounded-lg text-textMuted opacity-0 [@media(hover:none)]:opacity-100 lekt-ease transition-all duration-150 hover:bg-elevated/70 hover:text-textPrimary active:scale-[0.90] group-hover:opacity-100 focus-visible:opacity-100"

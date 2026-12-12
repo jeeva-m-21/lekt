@@ -5,7 +5,7 @@ import type {
   StreamFeedResponse,
   StreamSort,
 } from "@lekt/shared";
-import { authHeaders } from "./auth";
+import { authHeaders, ensureGuestToken } from "./auth";
 
 export type { PaperSource, StreamFeedResponse, StreamSort };
 
@@ -73,17 +73,29 @@ export function getDeviceId(): string {
   }
 }
 
+/** Headers for a write: a signed-out browser first gets its own guest identity, and the device id
+ * lets this tab skip the sync echo of its own change. */
+async function writeHeaders(json = true): Promise<Record<string, string>> {
+  await ensureGuestToken();
+  return {
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    "X-Device-Id": getDeviceId(),
+    ...authHeaders(),
+  };
+}
+
 export async function sendInteraction(
   paperId: string,
   interactionType: InteractionType,
-  options?: { feedQueryId?: string | null; dwellMs?: number | null }
+  options?: { feedQueryId?: string | null; dwellMs?: number | null; detail?: string | null }
 ): Promise<boolean> {
   try {
+    const headers = await writeHeaders(true);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${getApiBaseUrl()}/v1/interactions/batch`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
+      headers,
       signal: controller.signal,
       body: JSON.stringify({
         device_id: getDeviceId(),
@@ -94,6 +106,7 @@ export async function sendInteraction(
             feed_query_id: options?.feedQueryId ?? null,
             interaction_type: interactionType,
             dwell_ms: options?.dwellMs ?? null,
+            detail: options?.detail ?? null,
             client_ts: new Date().toISOString(),
           },
         ],
@@ -157,13 +170,14 @@ export async function savePaperToCollection(
   tags: string[]
 ): Promise<boolean> {
   try {
+    const headers = await writeHeaders(true);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(
       `${getApiBaseUrl()}/v1/collections/${encodeURIComponent(collectionId)}/items`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers,
         signal: controller.signal,
         body: JSON.stringify({
           paper_id: paperId,
@@ -176,6 +190,50 @@ export async function savePaperToCollection(
     return res.ok;
   } catch {
     // Fail silently so local persistence remains uninterrupted
+    return false;
+  }
+}
+
+/** Create (or rename) a collection on the server under a client-chosen UUID. */
+export async function createCollection(id: string, name: string): Promise<boolean> {
+  try {
+    const headers = await writeHeaders(true);
+    const res = await fetch(`${getApiBaseUrl()}/v1/collections`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ id, name }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function removePaperFromCollection(
+  collectionId: string,
+  paperId: string
+): Promise<boolean> {
+  try {
+    const headers = await writeHeaders(false);
+    const res = await fetch(
+      `${getApiBaseUrl()}/v1/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(paperId)}`,
+      { method: "DELETE", headers }
+    );
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteCollection(collectionId: string): Promise<boolean> {
+  try {
+    const headers = await writeHeaders(false);
+    const res = await fetch(
+      `${getApiBaseUrl()}/v1/collections/${encodeURIComponent(collectionId)}`,
+      { method: "DELETE", headers }
+    );
+    return res.ok || res.status === 404;
+  } catch {
     return false;
   }
 }
@@ -223,11 +281,12 @@ export async function createQuery(
   payload: CreateQueryPayload
 ): Promise<FocusQueryRecord | null> {
   try {
+    const headers = await writeHeaders(true);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${getApiBaseUrl()}/v1/queries`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
+      headers,
       signal: controller.signal,
       body: JSON.stringify({
         title: payload.title,
@@ -249,11 +308,12 @@ export async function updateQuery(
   payload: { title?: string; query_text?: string }
 ): Promise<FocusQueryRecord | null> {
   try {
+    const headers = await writeHeaders(true);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 8000);
     const res = await fetch(`${getApiBaseUrl()}/v1/queries/${encodeURIComponent(queryId)}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
+      headers,
       signal: controller.signal,
       body: JSON.stringify(payload),
     });
@@ -268,11 +328,12 @@ export async function updateQuery(
 
 export async function deleteQuery(queryId: string): Promise<boolean> {
   try {
+    const headers = await writeHeaders(false);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 8000);
     const res = await fetch(`${getApiBaseUrl()}/v1/queries/${encodeURIComponent(queryId)}`, {
       method: "DELETE",
-      headers: authHeaders(),
+      headers,
       signal: controller.signal,
     });
     window.clearTimeout(timeout);
@@ -488,32 +549,49 @@ export async function fetchPaperByIdClient(
 export interface SyncPaperStateDelta {
   paper_id: string;
   liked?: boolean;
+  /** In the reading Queue. */
   bookmarked?: boolean;
-  deleted_at?: string | null;
+  /** Saved to a collection (kept apart from the Queue since the API split them). */
+  saved?: boolean;
   updated_at?: string;
+}
+
+export interface SyncCollectionDelta {
+  id: string;
+  name: string;
+  is_deleted?: boolean;
+  updated_at?: string;
+}
+
+export interface SyncCollectionItemDelta {
+  collection_id: string;
+  paper_id: string;
+  note_markdown?: string | null;
+  tags?: string[];
+  is_deleted?: boolean;
+  updated_at?: string;
+}
+
+export interface SyncQueryDelta extends FocusQueryRecord {
+  is_active?: boolean;
 }
 
 export interface SyncDeltaResponse {
   server_ts?: string;
   paper_states?: SyncPaperStateDelta[];
-  collections?: CollectionRecord[];
-  collection_items?: Array<{
-    collection_id: string;
-    paper_id: string;
-    deleted_at?: string | null;
-  }>;
-  feed_queries?: FocusQueryRecord[];
+  collections?: SyncCollectionDelta[];
+  collection_items?: SyncCollectionItemDelta[];
+  feed_queries?: SyncQueryDelta[];
 }
 
+/** ``since`` = a server_ts from an earlier delta (never the browser clock); omit for a full sync. */
 export async function fetchSyncDelta(
-  since: string,
+  since: string | null,
   deviceId: string
 ): Promise<SyncDeltaResponse | null> {
   try {
-    const search = new URLSearchParams({
-      since,
-      device_id: deviceId,
-    });
+    const search = new URLSearchParams({ device_id: deviceId });
+    if (since) search.set("since", since);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(`${getApiBaseUrl()}/v1/sync/delta?${search.toString()}`, {

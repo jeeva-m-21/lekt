@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
+import { sendInteraction } from "@/lib/api";
 
 interface ReaderPaneProps {
   item: FeedItem | null;
@@ -262,6 +263,7 @@ export function ReaderPane({
               href={paper.oa_pdf_url}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => void sendInteraction(paper.id, "open_pdf", { detail: "pane" })}
               className="inline-flex items-center gap-1 rounded-md border border-borderSubtle px-2.5 py-1 text-[12px] font-medium text-textSecondary lekt-ease transition-colors hover:text-textPrimary"
             >
               <span>PDF</span>

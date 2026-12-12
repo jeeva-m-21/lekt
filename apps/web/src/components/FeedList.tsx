@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Menu } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
 import {
+  createCollection,
   createQuery,
   deleteQuery,
   fetchCollections,
@@ -13,6 +14,7 @@ import {
   fetchStreamPapers,
   fetchSyncDelta,
   getDeviceId,
+  removePaperFromCollection,
   savePaperToCollection,
   sendInteraction,
   updateQuery,
@@ -22,12 +24,44 @@ import {
   type PaperSource,
   type StreamFeedResponse,
   type StreamSort,
+  type SyncDeltaResponse,
 } from "../lib/api";
 import { useSyncStream } from "../lib/useSyncStream";
 import { PaperCard } from "./PaperCard";
 import { ReaderPane } from "./ReaderPane";
 import { SaveModal } from "./SaveModal";
 import { Sidebar, type NavView } from "./Sidebar";
+
+const CAUGHT_UP_DAYS = 7;
+
+/** "You're caught up": a stopping point between this week's papers and the older backlog, so the
+ * feed doesn't scroll from today's papers straight into 2019 without saying so. */
+function CaughtUpMarker({ freshCount, onSeen }: { freshCount: number; onSeen: () => void }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const onSeenRef = useRef(onSeen);
+  onSeenRef.current = onSeen;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) {
+        onSeenRef.current();
+        observer.disconnect();
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} role="separator" className="flex items-center gap-3 py-3 text-[12px] text-textMuted">
+      <span className="h-px flex-1 bg-borderSubtle" />
+      <span>
+        You&apos;re caught up · {freshCount} {freshCount === 1 ? "paper" : "papers"} this week. Older papers below.
+      </span>
+      <span className="h-px flex-1 bg-borderSubtle" />
+    </div>
+  );
+}
 
 interface FeedListProps {
   items: FeedItem[];
@@ -98,6 +132,24 @@ function writeStoredJson(key: string, value: unknown): void {
   } catch {
     // Ignore quota / privacy mode errors
   }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Server collections are keyed by UUID; the old slug ids ("kv-cache-attention") got 422 on every
+ * save, so collections never left the browser. */
+function isServerId(id: string): boolean {
+  return UUID_RE.test(id);
+}
+
+function newUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
 }
 
 function slugifyCollectionName(name: string): string {
@@ -401,56 +453,119 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     [customQueries, activeStreamId]
   );
 
-  const lastSyncTsRef = useRef<string>(new Date().toISOString());
+  // Cursor = the server's own clock from the last delta (null → full sync). The browser clock is
+  // never used: a fast or slow clock skipped or repeated changes.
+  const lastSyncTsRef = useRef<string | null>(null);
+
+  const applySyncDelta = useCallback((delta: SyncDeltaResponse) => {
+    const setFlag = (
+      key: "liked" | "bookmarked" | "saved",
+      setter: React.Dispatch<React.SetStateAction<Record<string, boolean>>>,
+      storageKey: string
+    ) => {
+      const states = (delta.paper_states ?? []).filter((st) => typeof st[key] === "boolean");
+      if (states.length === 0) return;
+      setter((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const st of states) {
+          if (Boolean(next[st.paper_id]) !== st[key]) {
+            next[st.paper_id] = st[key] as boolean;
+            changed = true;
+          }
+        }
+        if (!changed) return prev;
+        writeStoredJson(storageKey, next);
+        return next;
+      });
+    };
+    setFlag("liked", setLikedIds, STORAGE_KEYS.liked);
+    setFlag("bookmarked", setBookmarkedIds, STORAGE_KEYS.bookmarked);
+    setFlag("saved", setSavedIds, STORAGE_KEYS.saved);
+
+    const cols = delta.collections ?? [];
+    if (cols.length > 0) {
+      setCollections((prev) => {
+        let next = [...prev];
+        for (const col of cols) {
+          if (col.is_deleted) {
+            next = next.filter((c) => c.id !== col.id);
+          } else if (next.some((c) => c.id === col.id)) {
+            next = next.map((c) => (c.id === col.id ? { ...c, name: col.name } : c));
+          } else {
+            next.push({ id: col.id, name: col.name });
+          }
+        }
+        writeStoredJson(STORAGE_KEYS.collections, next);
+        return next;
+      });
+    }
+
+    const items = delta.collection_items ?? [];
+    if (items.length > 0) {
+      const deletedCols = new Set(cols.filter((c) => c.is_deleted).map((c) => c.id));
+      setPaperCollections((prev) => {
+        const next = { ...prev };
+        for (const it of items) {
+          const current = new Set(next[it.paper_id] ?? []);
+          if (it.is_deleted || deletedCols.has(it.collection_id)) current.delete(it.collection_id);
+          else current.add(it.collection_id);
+          next[it.paper_id] = [...current];
+        }
+        writeStoredJson(STORAGE_KEYS.paperCollections, next);
+        return next;
+      });
+      const live = items.filter((it) => !it.is_deleted);
+      if (live.length > 0) {
+        setPaperNotes((prev) => {
+          const next = { ...prev };
+          for (const it of live) if (it.note_markdown) next[it.paper_id] = it.note_markdown;
+          writeStoredJson(STORAGE_KEYS.paperNotes, next);
+          return next;
+        });
+        setPaperTags((prev) => {
+          const next = { ...prev };
+          for (const it of live) if (it.tags && it.tags.length > 0) next[it.paper_id] = it.tags;
+          writeStoredJson(STORAGE_KEYS.paperTags, next);
+          return next;
+        });
+      }
+    }
+
+    const queries = delta.feed_queries ?? [];
+    if (queries.length > 0) {
+      setCustomQueries((prev) => {
+        let next = [...prev];
+        for (const q of queries) {
+          next = next.filter((existing) => existing.id !== q.id);
+          if (q.is_active !== false) {
+            next.push({ id: q.id, title: q.title, query_text: q.query_text, filters: q.filters });
+          }
+        }
+        writeStoredJson(STORAGE_KEYS.customQueries, next);
+        return next;
+      });
+    }
+  }, []);
 
   const handleSyncDelta = useCallback(async () => {
     const delta = await fetchSyncDelta(lastSyncTsRef.current, getDeviceId());
     if (!delta) return;
+    if (delta.server_ts) lastSyncTsRef.current = delta.server_ts;
+    applySyncDelta(delta);
+  }, [applySyncDelta]);
 
-    if (delta.server_ts) {
-      lastSyncTsRef.current = delta.server_ts;
-    } else {
-      lastSyncTsRef.current = new Date().toISOString();
-    }
-
-    const paperStates = delta.paper_states;
-    if (paperStates && paperStates.length > 0) {
-      setLikedIds((prev) => {
-        const next = { ...prev };
-        let changed = false;
-        for (const state of paperStates) {
-          if (typeof state.liked === "boolean" && next[state.paper_id] !== state.liked) {
-            next[state.paper_id] = state.liked;
-            changed = true;
-          }
-        }
-        if (changed) {
-          writeStoredJson(STORAGE_KEYS.liked, next);
-          return next;
-        }
-        return prev;
-      });
-
-      setBookmarkedIds((prev) => {
-        const next = { ...prev };
-        let changed = false;
-        for (const state of paperStates) {
-          if (
-            typeof state.bookmarked === "boolean" &&
-            next[state.paper_id] !== state.bookmarked
-          ) {
-            next[state.paper_id] = state.bookmarked;
-            changed = true;
-          }
-        }
-        if (changed) {
-          writeStoredJson(STORAGE_KEYS.bookmarked, next);
-          return next;
-        }
-        return prev;
-      });
-    }
-  }, []);
+  // Pull what changed on other devices while this tab was closed (and again after signing in/out);
+  // the live stream only reports changes made while the page is open.
+  useEffect(() => {
+    const full = () => {
+      lastSyncTsRef.current = null;
+      void handleSyncDelta();
+    };
+    full();
+    window.addEventListener("lekt-session-change", full);
+    return () => window.removeEventListener("lekt-session-change", full);
+  }, [handleSyncDelta]);
 
   useEffect(() => {
     const stored = readStoredJson<FeedItem[]>(STORAGE_KEYS.knownItems);
@@ -724,18 +839,75 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     );
     if (existing) return existing;
 
-    const baseId = slugifyCollectionName(trimmed);
-    const id = collections.some((c) => c.id === baseId)
-      ? `${baseId}-${Date.now()}`
-      : baseId;
-    const created: CollectionRecord = { id, name: trimmed };
+    const created: CollectionRecord = { id: newUuid(), name: trimmed };
     setCollections((prev) => {
       const next = [...prev, created];
       writeStoredJson(STORAGE_KEYS.collections, next);
       return next;
     });
+    void createCollection(created.id, created.name);
     return created;
   };
+
+  /** Give slug-id collections (the starter suggestions, or ones made before collections synced) a
+   * UUID and create them on the server; returns the old → new id map. */
+  const materializeCollections = (
+    ids: string[],
+    known: CollectionRecord[] = collections
+  ): { renames: Record<string, string>; ready: Record<string, Promise<boolean>> } => {
+    const renames: Record<string, string> = {};
+    const ready: Record<string, Promise<boolean>> = {};
+    for (const id of ids) {
+      if (isServerId(id)) continue;
+      const fresh = newUuid();
+      renames[id] = fresh;
+      ready[fresh] = createCollection(fresh, known.find((c) => c.id === id)?.name ?? "Saved");
+    }
+    if (Object.keys(renames).length === 0) return { renames, ready };
+    setCollections((prev) => {
+      const next = prev.map((c) => (renames[c.id] ? { ...c, id: renames[c.id] } : c));
+      writeStoredJson(STORAGE_KEYS.collections, next);
+      return next;
+    });
+    setPaperCollections((prev) => {
+      const next: Record<string, string[]> = {};
+      for (const [paperId, colIds] of Object.entries(prev)) {
+        next[paperId] = colIds.map((id) => renames[id] ?? id);
+      }
+      writeStoredJson(STORAGE_KEYS.paperCollections, next);
+      return next;
+    });
+    if (activeCollectionId && renames[activeCollectionId]) {
+      setActiveCollectionId(renames[activeCollectionId]);
+    }
+    return { renames, ready };
+  };
+
+  // One-time migration of collections saved before they synced: slug ids that hold papers move to
+  // UUIDs and are pushed to the server with their papers, notes and tags.
+  const migratedRef = useRef(false);
+  useEffect(() => {
+    if (migratedRef.current) return;
+    const stored = readStoredJson<Record<string, string[]>>(STORAGE_KEYS.paperCollections) ?? {};
+    const used = new Set(Object.values(stored).flat().filter((id) => !isServerId(id)));
+    migratedRef.current = true;
+    if (used.size === 0) return;
+    const storedCols = readStoredJson<CollectionRecord[]>(STORAGE_KEYS.collections) ?? [];
+    const { renames, ready } = materializeCollections([...used], [...DEFAULT_COLLECTIONS, ...storedCols]);
+    const notes = readStoredJson<Record<string, string>>(STORAGE_KEYS.paperNotes) ?? {};
+    const tags = readStoredJson<Record<string, string[]>>(STORAGE_KEYS.paperTags) ?? {};
+    for (const [paperId, colIds] of Object.entries(stored)) {
+      for (const id of colIds) {
+        const target = renames[id];
+        if (target) {
+          void ready[target].then(() =>
+            savePaperToCollection(target, paperId, notes[paperId] ?? "", tags[paperId] ?? [])
+          );
+        }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collections]);
 
   const handleSaveModalConfirm = (data: {
     collectionIds: string[];
@@ -744,6 +916,12 @@ export function FeedList({ items: initialItems }: FeedListProps) {
   }) => {
     if (!saveModalPaperId) return;
     const paperId = saveModalPaperId;
+    const { renames, ready } = materializeCollections(data.collectionIds);
+    const collectionIds = data.collectionIds.map((id) => renames[id] ?? id);
+    const removedIds = (paperCollections[paperId] ?? []).filter(
+      (id) => !collectionIds.includes(id) && isServerId(id)
+    );
+    data = { ...data, collectionIds };
     const isSaved = data.collectionIds.length > 0;
 
     setPaperCollections((prev) => {
@@ -772,7 +950,12 @@ export function FeedList({ items: initialItems }: FeedListProps) {
 
     void sendInteraction(paperId, isSaved ? "save" : "unsave");
     for (const collectionId of data.collectionIds) {
-      void savePaperToCollection(collectionId, paperId, data.note, data.tags);
+      // A just-materialized collection must exist on the server before its first item.
+      const created = ready[collectionId] ?? Promise.resolve(true);
+      void created.then(() => savePaperToCollection(collectionId, paperId, data.note, data.tags));
+    }
+    for (const collectionId of removedIds) {
+      void removePaperFromCollection(collectionId, paperId);
     }
 
     setSaveModalPaperId(null);
@@ -974,6 +1157,15 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     searchQuery,
     sort,
   ]);
+
+  // Index of the first paper older than a week in the default ranked feed (-1: no marker).
+  const caughtUpIndex = useMemo(() => {
+    if (activeView !== "feed" || activeStreamId !== "all" || debouncedSearch) return -1;
+    if (sort !== "relevance" && sort !== "newest") return -1;
+    const cutoff = Date.now() - CAUGHT_UP_DAYS * 86_400_000;
+    const idx = visibleItems.findIndex((it) => Date.parse(it.paper.published_at) < cutoff);
+    return idx > 0 ? idx : -1;
+  }, [activeView, activeStreamId, debouncedSearch, sort, visibleItems]);
 
   const readerItem = useMemo(
     () => items.find((i) => i.paper.id === readerPaperId) ?? null,
@@ -1187,7 +1379,17 @@ export function FeedList({ items: initialItems }: FeedListProps) {
             </div>
           ) : (
             <div className="space-y-4">
-              {visibleItems.map((item) => (
+              {visibleItems.flatMap((item, index) => [
+                index === caughtUpIndex ? (
+                  <CaughtUpMarker
+                    key="caught-up"
+                    freshCount={caughtUpIndex}
+                    onSeen={() => {
+                      const last = visibleItems[caughtUpIndex - 1];
+                      if (last) void sendInteraction(last.paper.id, "feed_end");
+                    }}
+                  />
+                ) : null,
                 <PaperCard
                   key={item.paper.id}
                   item={item}
@@ -1213,8 +1415,14 @@ export function FeedList({ items: initialItems }: FeedListProps) {
                   onToggleBookmark={() => handleToggleBookmark(item.paper.id)}
                   onToggleSave={() => setSaveModalPaperId(item.paper.id)}
                   onMuteTopic={() => handleMuteTopic(item.paper.categories[0])}
-                />
-              ))}
+                  onEvent={(type, detail) =>
+                    void sendInteraction(item.paper.id, type, {
+                      feedQueryId: activeCustomQuery?.id ?? null,
+                      detail: detail ?? null,
+                    })
+                  }
+                />,
+              ])}
 
               {activeView === "feed" && (
                 <>
