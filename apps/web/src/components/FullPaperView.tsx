@@ -50,6 +50,7 @@ function PaperFigureCard({
         <img
           src={figure.url}
           alt={figure.caption}
+          referrerPolicy="no-referrer"
           className="mx-auto max-h-[420px] w-full object-contain transition-transform duration-200 group-hover:scale-[1.01]"
         />
         <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-md border border-black/10 bg-white/90 px-2 py-1 font-mono text-[10.5px] text-neutral-700 opacity-85 shadow-sm transition-opacity group-hover:opacity-100">

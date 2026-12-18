@@ -296,6 +296,7 @@ export function PaperCard({
               alt={card.key_figure_caption ?? `Key figure from ${paper.title}`}
               loading="lazy"
               decoding="async"
+              referrerPolicy="no-referrer"
               onError={() => setFigureFailed(true)}
               className="mx-auto max-h-60 w-full object-contain p-2"
             />

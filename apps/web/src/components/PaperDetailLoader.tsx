@@ -16,13 +16,23 @@ function findCachedFeedItem(paperId: string): FeedItem | null {
   try {
     for (let i = 0; i < window.sessionStorage.length; i++) {
       const key = window.sessionStorage.key(i);
-      if (!key || !key.startsWith("lekt-feed-cache:")) continue;
-      const raw = window.sessionStorage.getItem(key);
-      if (!raw) continue;
-      const list = JSON.parse(raw) as FeedItem[];
-      if (Array.isArray(list)) {
-        const match = list.find((entry) => entry?.paper?.id === paperId);
-        if (match) return match;
+      if (!key) continue;
+      if (key.startsWith("lekt-stream-cache:")) {
+        const raw = window.sessionStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as { items?: FeedItem[] };
+        if (Array.isArray(parsed?.items)) {
+          const match = parsed.items.find((entry) => entry?.paper?.id === paperId);
+          if (match) return match;
+        }
+      } else if (key.startsWith("lekt-feed-cache:")) {
+        const raw = window.sessionStorage.getItem(key);
+        if (!raw) continue;
+        const list = JSON.parse(raw) as FeedItem[];
+        if (Array.isArray(list)) {
+          const match = list.find((entry) => entry?.paper?.id === paperId);
+          if (match) return match;
+        }
       }
     }
   } catch {
