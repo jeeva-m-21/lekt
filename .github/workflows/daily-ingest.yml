@@ -25,6 +25,9 @@ concurrency:
   group: ingest
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   ingest:
     runs-on: ubuntu-latest
@@ -37,9 +40,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: apps/api/pyproject.toml
 
       - name: Install API dependencies
-        run: pip install --no-cache-dir ./apps/api
+        run: pip install ./apps/api
 
       - name: Apply database migrations
         working-directory: apps/api
@@ -60,7 +65,7 @@ jobs:
           STANDALONE_DEV_MODE: "false"
           MAX_CARDS: ${{ github.event.inputs.max_cards || '2' }}
           REGENERATE: ${{ github.event.inputs.regenerate || '' }}
-          HARVEST: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.harvest || github.event.schedule == '0 6 * * *' }}
+          HARVEST: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.harvest == 'true') || github.event.schedule == '0 6 * * *' }}
         run: |
           python - <<'PY'
           import asyncio
@@ -90,7 +95,9 @@ jobs:
                           .where(Paper.arxiv_id.in_(regenerate))
                       )).all()
                   else:
-                      harvest_stats = await harvest_and_generate_cards(db, max_cards=max_cards, harvest=harvest)
+                      harvest_stats = await harvest_and_generate_cards(
+                          db, max_cards=max_cards, harvest=harvest, use_llm=False
+                      )
                       print("Harvest stats:", harvest_stats)
 
                       # Cards that aren't fit to show (raw PDF text from the old fallback) → clean
@@ -136,15 +143,20 @@ jobs:
 
                   upgraded = 0
                   grounded = 0
+                  llm_attempted = 0
+                  no_full_text = 0
                   for paper, card, result, exc in outcomes:
                       if exc is not None:
+                          llm_attempted += 1
                           print(f"Skipped {paper.arxiv_id}: {type(exc).__name__}: {exc}")
                           await mark_attempt(card)
                           continue
                       if not result:
+                          no_full_text += 1
                           print(f"No full text for {paper.arxiv_id} yet; kept its basic card")
                           await mark_attempt(card)
                           continue
+                      llm_attempted += 1
                       if regenerate and result["verification_status"] not in ("verified", "repaired"):
                           print(f"Kept old card for {paper.arxiv_id}: new one was {result['verification_status']}")
                           continue
@@ -181,7 +193,10 @@ jobs:
                           await db.rollback()
                           print(f"DB commit skipped {paper.arxiv_id}: {type(db_exc).__name__}: {db_exc}")
 
-                  print(f"Full-paper upgrades completed: {upgraded} ({grounded} grounded)")
+                  print(
+                      f"Full-paper upgrades completed: {upgraded} "
+                      f"({grounded}/{llm_attempted} grounded, {no_full_text} without HTML)"
+                  )
 
                   status_rows = (await db.execute(
                       sa.select(PaperCard.verification_status, sa.func.count()).group_by(PaperCard.verification_status)
@@ -190,7 +205,10 @@ jobs:
                   if summary:
                       with open(summary, "a") as fh:
                           fh.write("## Card pipeline\n\n")
-                          fh.write(f"- LLM upgrades attempted: {len(rows)}, grounded: {grounded}, stored: {upgraded}\n")
+                          fh.write(
+                              f"- LLM upgrades: {llm_attempted} attempted, {grounded} grounded, "
+                              f"{upgraded} stored, {no_full_text} without HTML\n"
+                          )
                           fh.write(f"- Card repair: {repair_stats}\n")
                           fh.write("- Cards by status: " + ", ".join(f"{s} {n}" for s, n in status_rows) + "\n\n")
 
@@ -200,9 +218,9 @@ jobs:
 
               # Fail loudly: the LLM step once failed silently for two weeks (timeouts) while every
               # run stayed green and the feed filled with raw PDF text.
-              if len(rows) >= 2 and grounded * 2 < len(rows):
+              if llm_attempted >= 2 and grounded * 2 < llm_attempted:
                   raise SystemExit(
-                      f"LLM card step unhealthy: only {grounded}/{len(rows)} upgrades grounded "
+                      f"LLM card step unhealthy: only {grounded}/{llm_attempted} LLM upgrades grounded "
                       "(see 'Skipped' lines above)"
                   )
 
