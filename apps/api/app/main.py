@@ -2,7 +2,7 @@ import logging
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
@@ -13,10 +13,14 @@ from app.routers import auth, collections, feed, health, interactions, queries, 
 
 def create_app() -> FastAPI:
     init_sentry(dsn=settings.sentry_dsn)  # before the app is built, so its integration hooks in
+    show_docs = settings.expose_openapi_docs or settings.standalone_dev_mode
     app = FastAPI(
         title="Lekt API",
         version="0.1.0",
         description="Backend API for Lekt research paper discovery and reading.",
+        docs_url="/docs" if show_docs else None,
+        redoc_url="/redoc" if show_docs else None,
+        openapi_url="/openapi.json" if show_docs else None,
     )
 
     app.add_middleware(
@@ -41,6 +45,10 @@ def create_app() -> FastAPI:
             status_code=503,
             headers={"Retry-After": "15"},
         )
+
+    @app.get("/robots.txt", include_in_schema=False)
+    async def robots_txt() -> PlainTextResponse:
+        return PlainTextResponse("User-agent: *\nDisallow: /\n")
 
     app.include_router(health.router)
     limited = [Depends(rate_limit)]  # every /v1 route; /health stays unlimited for probes

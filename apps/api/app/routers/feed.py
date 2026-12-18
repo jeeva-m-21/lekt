@@ -71,10 +71,29 @@ router = APIRouter(prefix="/v1", tags=["feed"])
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
-# 60s TTL cache for base DB feed rows + embeddings to avoid repeated 200-row DB scans
-_FEED_CACHE_TTL_SEC = 60.0
+# 10m TTL cache for base DB feed rows + embeddings to avoid repeated 200-row DB scans
+_FEED_CACHE_TTL_SEC = 600.0
 _feed_cache_ts: float = 0.0
 _feed_cache_entries: list[tuple[FeedItem, str, list[float]]] = []
+
+_PUBLIC_STREAM_CACHE_CONTROL = "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
+_PUBLIC_PAPER_CACHE_CONTROL = "public, max-age=300, s-maxage=1800, stale-while-revalidate=3600"
+
+_DEFER_UNUSED_PAPER_COLS = (
+    defer(Paper.embedding),
+    defer(Paper.abstract),
+    defer(Paper.search_tsv),
+    defer(Paper.concepts),
+)
+
+
+def _paper_detail_stmt(paper_id: UUID):
+    return (
+        select(Paper, PaperCard)
+        .join(PaperCard, PaperCard.paper_id == Paper.id)
+        .options(*_DEFER_UNUSED_PAPER_COLS)
+        .where(Paper.id == paper_id)
+    )
 
 
 def _parse_offset(cursor: str | None) -> int:
@@ -372,22 +391,26 @@ async def get_paper_by_id(
     db: AsyncSession | None = Depends(get_db),
 ) -> JSONResponse:
     if db is None:  # standalone dev mode: the mock feed is the whole library
-        return JSONResponse(_mock_item(paper_id).model_dump(mode="json"))
+        return JSONResponse(
+            _mock_item(paper_id).model_dump(mode="json"),
+            headers={"Cache-Control": _PUBLIC_PAPER_CACHE_CONTROL},
+        )
 
     async def load() -> dict[str, Any]:
-        stmt = (
-            select(Paper, PaperCard)
-            .join(PaperCard, PaperCard.paper_id == Paper.id)
-            .where(Paper.id == paper_id)
-        )
-        row = (await db.execute(stmt)).first()
+        row = (await db.execute(_paper_detail_stmt(paper_id))).first()
         if not row:
             raise HTTPException(status_code=404, detail="Paper not found")
         paper, card = row
         return _row_to_feed_item(paper, card, include_full_document=True).model_dump(mode="json")
 
     value, hit = await cached_json("paper", [str(paper_id)], ttl=settings.cache_ttl_paper, producer=load)
-    return JSONResponse(value, headers={"X-Cache": "HIT" if hit else "MISS"})
+    return JSONResponse(
+        value,
+        headers={
+            "X-Cache": "HIT" if hit else "MISS",
+            "Cache-Control": _PUBLIC_PAPER_CACHE_CONTROL,
+        },
+    )
 
 
 # One synthesis per paper at a time: concurrent requests for the same brief wait for the first
@@ -426,6 +449,7 @@ async def _synthesize_paper_audio(paper_id: UUID, db: AsyncSession) -> FileRespo
     stmt = (
         select(Paper, PaperCard)
         .join(PaperCard, PaperCard.paper_id == Paper.id)
+        .options(*_DEFER_UNUSED_PAPER_COLS, defer(PaperCard.full_document))
         .where(Paper.id == paper_id)
     )
     row = (await db.execute(stmt)).first()
@@ -539,7 +563,13 @@ async def get_stats(db: AsyncSession | None = Depends(get_db)) -> JSONResponse:
     value, hit = await cached_json(
         "stats", ["v1", db is None], ttl=settings.cache_ttl_stats, producer=lambda: _compute_stats(db)
     )
-    return JSONResponse(value, headers={"X-Cache": "HIT" if hit else "MISS"})
+    return JSONResponse(
+        value,
+        headers={
+            "X-Cache": "HIT" if hit else "MISS",
+            "Cache-Control": _PUBLIC_STREAM_CACHE_CONTROL,
+        },
+    )
 
 
 async def _compute_stats(db: AsyncSession | None) -> dict[str, Any]:
@@ -586,6 +616,9 @@ async def get_feed(
     """Return ranked paper cards for the feed, falling back to mock_cards.json when empty/dev."""
     wanted_cats = _parse_csv(categories)
     search = (q or "").strip()
+    offset = _parse_offset(cursor)
+    if is_shared_anonymous(user_id) and offset >= settings.max_anonymous_feed_offset:
+        return FeedResponse(items=[], next_cursor=None)
     if db is None:
         return _serve_mock_feed(
             query_id=query_id,
@@ -605,7 +638,7 @@ async def get_feed(
             search_stmt = (
                 select(Paper, PaperCard)
                 .join(PaperCard, PaperCard.paper_id == Paper.id)
-                .options(defer(PaperCard.full_document))
+                .options(*_DEFER_UNUSED_PAPER_COLS, defer(PaperCard.full_document))
                 .where(Paper.search_tsv.op("@@")(ts_query))
                 .order_by(func.ts_rank(Paper.search_tsv, ts_query).desc(), Paper.published_at.desc())
                 .limit(100)
@@ -632,7 +665,6 @@ async def get_feed(
         return JSONResponse(value, headers={"X-Cache": "HIT" if hit else "MISS"})
 
     global _feed_cache_ts, _feed_cache_entries
-    offset = _parse_offset(cursor)
     now = time.monotonic()
     use_cache = bool(_feed_cache_entries) and (now - _feed_cache_ts) < _FEED_CACHE_TTL_SEC
 
@@ -644,7 +676,7 @@ async def get_feed(
             stmt = (
                 select(Paper, PaperCard)
                 .join(PaperCard, PaperCard.paper_id == Paper.id)
-                .options(defer(PaperCard.full_document))
+                .options(defer(Paper.search_tsv), defer(Paper.concepts), defer(PaperCard.full_document))
                 .order_by(Paper.published_at.desc(), Paper.id.desc())
                 .limit(200)
             )
@@ -808,6 +840,76 @@ def _stream_reason(sort: StreamSort, query_title: str | None, has_search: bool) 
     return "Relevant in your feed"
 
 
+def _stream_rows_stmt(
+    conditions: list[Any],
+    *,
+    sort: StreamSort,
+    offset: int,
+    limit: int,
+    fq_row: FeedQuery | None = None,
+    ts_query: Any = None,
+):
+    if sort == "newest":
+        score_expr = cast(literal(1.0), Float)
+        order_by = (Paper.published_at.desc(), Paper.id.desc())
+    elif sort == "trending":
+        score_expr = cast(func.coalesce(Paper.community_upvotes, 0), Float)
+        order_by = (Paper.community_upvotes.desc(), Paper.published_at.desc(), Paper.id.desc())
+    elif sort == "cited":
+        score_expr = cast(func.coalesce(Paper.citation_count, 0), Float)
+        order_by = (
+            Paper.citation_count.desc(),
+            Paper.influential_citation_count.desc(),
+            Paper.published_at.desc(),
+            Paper.id.desc(),
+        )
+    elif fq_row is not None:
+        target_vec = _blend_target_vector(
+            list(fq_row.query_embedding),
+            list(fq_row.taste_vector) if fq_row.taste_vector is not None else None,
+        )
+        sim_expr = case(
+            (Paper.embedding.is_not(None), 1.0 - Paper.embedding.cosine_distance(target_vec)),
+            else_=0.0,
+        )
+        if ts_query is not None:
+            score_expr = cast(sim_expr + func.ts_rank(Paper.search_tsv, ts_query) * 0.25, Float)
+        else:
+            score_expr = cast(sim_expr, Float)
+        order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
+    elif ts_query is not None:
+        score_expr = cast(func.ts_rank(Paper.search_tsv, ts_query), Float)
+        order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
+    else:
+        # hot score (stream_feed.hot_score): fresh papers first, community signal second,
+        # thin (abstract-only) cards pushed back by their status penalty
+        status_penalty = case(
+            *(
+                (PaperCard.verification_status == st, literal(days))
+                for st, days in HOT_STATUS_PENALTY_DAYS.items()
+            ),
+            else_=literal(0.0),
+        )
+        score_expr = cast(
+            func.ln(1.0 + func.greatest(Paper.community_upvotes, 0)) * HOT_UPVOTE_WEIGHT
+            + func.ln(1.0 + func.greatest(Paper.citation_count, 0)) * HOT_CITATION_WEIGHT
+            - (func.greatest(func.current_date() - Paper.published_at, 0) + status_penalty)
+            * HOT_AGE_PENALTY_PER_DAY,
+            Float,
+        )
+        order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
+
+    return (
+        select(Paper, PaperCard, score_expr.label("stream_score"))
+        .join(PaperCard, PaperCard.paper_id == Paper.id)
+        .options(*_DEFER_UNUSED_PAPER_COLS, defer(PaperCard.full_document))
+        .where(*conditions)
+        .order_by(*order_by)
+        .offset(offset)
+        .limit(limit)
+    )
+
+
 @router.get("/streams/{stream_id}/papers", response_model=StreamFeedResponse)
 async def get_stream_papers(
     stream_id: str,
@@ -818,140 +920,17 @@ async def get_stream_papers(
     limit: int = Query(default=15, ge=1, le=50),
     user_id: UUID = Depends(get_current_user_id),
     db: AsyncSession | None = Depends(get_db),
-) -> StreamFeedResponse:
+) -> StreamFeedResponse | JSONResponse:
     """Return filtered, sorted, paginated papers and exact total count for a stream or 'all'."""
     wanted_sources = parse_sources_param(sources)
     search = (q or "").strip()
-
-    if db is None:
-        return _serve_mock_stream(
-            stream_id,
-            user_id=user_id,
-            wanted_sources=wanted_sources,
-            sort=sort,
-            search=search,
-            cursor=cursor,
-            limit=limit,
-        )
-
-    stream_uuid: UUID | None = None
-    if stream_id != "all":
-        try:
-            stream_uuid = UUID(stream_id)
-        except ValueError:
-            raise HTTPException(status_code=404, detail="Stream not found")
-
     offset = _parse_offset(cursor)
-    try:
-        fq_row: FeedQuery | None = None
-        if stream_uuid is not None:
-            fq_row = await db.scalar(
-                select(FeedQuery).where(
-                    FeedQuery.id == stream_uuid,
-                    FeedQuery.user_id == user_id,
-                    FeedQuery.is_active.is_(True),
-                )
-            )
-            if fq_row is None:
-                raise HTTPException(status_code=404, detail="Stream not found")
-            if fq_row.embedding_is_fallback and settings.fireworks_api_key:
-                # Made while Fireworks was down: a hash vector ranks at random against real ones.
-                emb, real = await embed_text_checked(f"{fq_row.title} {fq_row.query_text}")
-                if real:
-                    fq_row.query_embedding = emb
-                    fq_row.embedding_is_fallback = False
-                    await db.commit()
 
-        conditions: list[Any] = []
-        if wanted_sources:
-            conditions.append(Paper.sources.overlap(wanted_sources))
+    if is_shared_anonymous(user_id) and offset >= settings.max_anonymous_feed_offset:
+        return StreamFeedResponse(items=[], next_cursor=None, total=0)
 
-        ts_query = None
-        if search:
-            ts_query = func.websearch_to_tsquery("english", search)
-            conditions.append(Paper.search_tsv.op("@@")(ts_query))
-
-        if fq_row is not None:
-            fq_filters = FeedQueryFilters.model_validate(fq_row.filters or {})
-            if fq_filters.categories:
-                conditions.append(Paper.categories.overlap(fq_filters.categories))
-            if fq_filters.min_year is not None:
-                conditions.append(Paper.published_at >= date(fq_filters.min_year, 1, 1))
-
-        total_stmt = (
-            select(func.count(Paper.id))
-            .select_from(Paper)
-            .join(PaperCard, PaperCard.paper_id == Paper.id)
-            .where(*conditions)
-        )
-        total = int((await db.scalar(total_stmt)) or 0)
-        if total == 0:
-            return StreamFeedResponse(items=[], next_cursor=None, total=0)
-
-        if sort == "newest":
-            score_expr = cast(literal(1.0), Float)
-            order_by = (Paper.published_at.desc(), Paper.id.desc())
-        elif sort == "trending":
-            score_expr = cast(func.coalesce(Paper.community_upvotes, 0), Float)
-            order_by = (Paper.community_upvotes.desc(), Paper.published_at.desc(), Paper.id.desc())
-        elif sort == "cited":
-            score_expr = cast(func.coalesce(Paper.citation_count, 0), Float)
-            order_by = (
-                Paper.citation_count.desc(),
-                Paper.influential_citation_count.desc(),
-                Paper.published_at.desc(),
-                Paper.id.desc(),
-            )
-        elif fq_row is not None:
-            target_vec = _blend_target_vector(
-                list(fq_row.query_embedding),
-                list(fq_row.taste_vector) if fq_row.taste_vector is not None else None,
-            )
-            sim_expr = case(
-                (Paper.embedding.is_not(None), 1.0 - Paper.embedding.cosine_distance(target_vec)),
-                else_=0.0,
-            )
-            if ts_query is not None:
-                score_expr = cast(sim_expr + func.ts_rank(Paper.search_tsv, ts_query) * 0.25, Float)
-            else:
-                score_expr = cast(sim_expr, Float)
-            order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
-        elif ts_query is not None:
-            score_expr = cast(func.ts_rank(Paper.search_tsv, ts_query), Float)
-            order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
-        else:
-            # hot score (stream_feed.hot_score): fresh papers first, community signal second,
-            # thin (abstract-only) cards pushed back by their status penalty
-            status_penalty = case(
-                *(
-                    (PaperCard.verification_status == st, literal(days))
-                    for st, days in HOT_STATUS_PENALTY_DAYS.items()
-                ),
-                else_=literal(0.0),
-            )
-            score_expr = cast(
-                func.ln(1.0 + func.greatest(Paper.community_upvotes, 0)) * HOT_UPVOTE_WEIGHT
-                + func.ln(1.0 + func.greatest(Paper.citation_count, 0)) * HOT_CITATION_WEIGHT
-                - (func.greatest(func.current_date() - Paper.published_at, 0) + status_penalty)
-                * HOT_AGE_PENALTY_PER_DAY,
-                Float,
-            )
-            order_by = (score_expr.desc(), Paper.published_at.desc(), Paper.id.desc())
-
-        rows_stmt = (
-            select(Paper, PaperCard, score_expr.label("stream_score"))
-            .join(PaperCard, PaperCard.paper_id == Paper.id)
-            .options(defer(PaperCard.full_document))
-            .where(*conditions)
-            .order_by(*order_by)
-            .offset(offset)
-            .limit(limit)
-        )
-        rows = (await db.execute(rows_stmt)).all()
-    except HTTPException:
-        raise
-    except (SQLAlchemyError, OSError):
-        if settings.db_fallback_to_mock:
+    async def _load_stream() -> StreamFeedResponse:
+        if db is None:
             return _serve_mock_stream(
                 stream_id,
                 user_id=user_id,
@@ -961,22 +940,118 @@ async def get_stream_papers(
                 cursor=cursor,
                 limit=limit,
             )
-        raise
 
-    reason = _stream_reason(sort, fq_row.title if fq_row else None, bool(search))
-    items = [
-        _row_to_feed_item(paper, card).model_copy(
-            update={
-                "ranking_meta": RankingMeta(
-                    score=round(float(stream_score or 0.0), 4),
-                    reason=reason,
-                    is_exploration=False,
+        stream_uuid: UUID | None = None
+        if stream_id != "all":
+            try:
+                stream_uuid = UUID(stream_id)
+            except ValueError:
+                raise HTTPException(status_code=404, detail="Stream not found")
+
+        try:
+            fq_row: FeedQuery | None = None
+            if stream_uuid is not None:
+                fq_row = await db.scalar(
+                    select(FeedQuery).where(
+                        FeedQuery.id == stream_uuid,
+                        FeedQuery.user_id == user_id,
+                        FeedQuery.is_active.is_(True),
+                    )
                 )
-            }
+                if fq_row is None:
+                    raise HTTPException(status_code=404, detail="Stream not found")
+                if fq_row.embedding_is_fallback and settings.fireworks_api_key:
+                    # Made while Fireworks was down: a hash vector ranks at random against real ones.
+                    emb, real = await embed_text_checked(f"{fq_row.title} {fq_row.query_text}")
+                    if real:
+                        fq_row.query_embedding = emb
+                        fq_row.embedding_is_fallback = False
+                        await db.commit()
+
+            conditions: list[Any] = []
+            if wanted_sources:
+                conditions.append(Paper.sources.overlap(wanted_sources))
+
+            ts_query = None
+            if search:
+                ts_query = func.websearch_to_tsquery("english", search)
+                conditions.append(Paper.search_tsv.op("@@")(ts_query))
+
+            if fq_row is not None:
+                fq_filters = FeedQueryFilters.model_validate(fq_row.filters or {})
+                if fq_filters.categories:
+                    conditions.append(Paper.categories.overlap(fq_filters.categories))
+                if fq_filters.min_year is not None:
+                    conditions.append(Paper.published_at >= date(fq_filters.min_year, 1, 1))
+
+            total_stmt = (
+                select(func.count(Paper.id))
+                .select_from(Paper)
+                .join(PaperCard, PaperCard.paper_id == Paper.id)
+                .where(*conditions)
+            )
+            total = int((await db.scalar(total_stmt)) or 0)
+            if total == 0:
+                return StreamFeedResponse(items=[], next_cursor=None, total=0)
+
+            rows_stmt = _stream_rows_stmt(
+                conditions,
+                sort=sort,
+                offset=offset,
+                limit=limit,
+                fq_row=fq_row,
+                ts_query=ts_query,
+            )
+            rows = (await db.execute(rows_stmt)).all()
+        except HTTPException:
+            raise
+        except (SQLAlchemyError, OSError):
+            if settings.db_fallback_to_mock:
+                return _serve_mock_stream(
+                    stream_id,
+                    user_id=user_id,
+                    wanted_sources=wanted_sources,
+                    sort=sort,
+                    search=search,
+                    cursor=cursor,
+                    limit=limit,
+                )
+            raise
+
+        reason = _stream_reason(sort, fq_row.title if fq_row else None, bool(search))
+        items = [
+            _row_to_feed_item(paper, card).model_copy(
+                update={
+                    "ranking_meta": RankingMeta(
+                        score=round(float(stream_score or 0.0), 4),
+                        reason=reason,
+                        is_exploration=False,
+                    )
+                }
+            )
+            for paper, card, stream_score in rows
+        ]
+        next_offset = offset + len(items)
+        next_cursor = str(next_offset) if next_offset < total else None
+        return StreamFeedResponse(items=items, next_cursor=next_cursor, total=total)
+
+    if stream_id == "all":
+        value, hit = await cached_json(
+            "stream_all",
+            ["v1", db is None, wanted_sources, sort, search.lower(), offset, limit],
+            ttl=settings.cache_ttl_stream,
+            producer=lambda: _load_stream_json(_load_stream),
         )
-        for paper, card, stream_score in rows
-    ]
-    next_offset = offset + len(items)
-    next_cursor = str(next_offset) if next_offset < total else None
-    return StreamFeedResponse(items=items, next_cursor=next_cursor, total=total)
+        return JSONResponse(
+            value,
+            headers={
+                "X-Cache": "HIT" if hit else "MISS",
+                "Cache-Control": _PUBLIC_STREAM_CACHE_CONTROL,
+            },
+        )
+    return await _load_stream()
+
+
+async def _load_stream_json(loader) -> dict[str, Any]:
+    return (await loader()).model_dump(mode="json")
 

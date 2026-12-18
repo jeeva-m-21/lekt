@@ -31,6 +31,29 @@ def stored_card(card: PaperCard) -> dict[str, Any]:
     return {f: getattr(card, f) for f in _FIELDS}
 
 
+def _repair_scan_stmt(
+    *, paper_ids: list[uuid.UUID] | None = None, include_llm: bool = False
+):
+    """Select only card check fields — never full_document, Paper.embedding, or search_tsv."""
+    stmt = select(
+        Paper.id.label("paper_id"),
+        Paper.arxiv_id,
+        Paper.title,
+        PaperCard.id.label("card_id"),
+        PaperCard.hook,
+        PaperCard.problem,
+        PaperCard.method,
+        PaperCard.results,
+        PaperCard.limitations,
+        PaperCard.full_document.is_not(None).label("has_full_doc"),
+    ).join(PaperCard, PaperCard.paper_id == Paper.id)
+    if not include_llm:
+        stmt = stmt.where(PaperCard.full_document.is_(None))
+    if paper_ids is not None:
+        stmt = stmt.where(Paper.id.in_(paper_ids))
+    return stmt
+
+
 async def repair_unfit_cards(
     session: AsyncSession,
     *,
@@ -39,38 +62,37 @@ async def repair_unfit_cards(
     include_llm: bool = False,
     report: list[dict[str, Any]] | None = None,
 ) -> dict[str, int]:
-    stmt = select(Paper, PaperCard).join(PaperCard, PaperCard.paper_id == Paper.id)
-    if not include_llm:
-        stmt = stmt.where(PaperCard.full_document.is_(None))
-    if paper_ids is not None:
-        stmt = stmt.where(Paper.id.in_(paper_ids))
-    rows = (await session.execute(stmt)).all()
+    rows = (await session.execute(_repair_scan_stmt(paper_ids=paper_ids, include_llm=include_llm))).mappings().all()
 
     stats = {"checked": len(rows), "unfit": 0, "rebuilt": 0, "still_unfit": 0, "deleted": 0}
-    for paper, card in rows:
-        issues = card_quality_issues(
-            stored_card(card), require_all_layers=card.full_document is not None
-        )
+    for row in rows:
+        card_dict = {f: row[f] for f in _FIELDS}
+        has_full_doc = bool(row["has_full_doc"])
+        issues = card_quality_issues(card_dict, require_all_layers=has_full_doc)
         if not issues:
             continue
         stats["unfit"] += 1
-        if card.full_document is not None:  # an LLM card that isn't fit: remove, re-queue the paper
+        card = await session.get(PaperCard, row["card_id"])
+        if card is None:
+            continue
+        if has_full_doc:  # an LLM card that isn't fit: remove, re-queue the paper
             if report is not None:
-                report.append({"arxiv_id": paper.arxiv_id, "title": paper.title, "issues": issues,
-                               "before": (card.hook or {}).get("text", ""), "after": "(deleted: LLM card)",
+                report.append({"arxiv_id": row["arxiv_id"], "title": row["title"], "issues": issues,
+                               "before": (row["hook"] or {}).get("text", ""), "after": "(deleted: LLM card)",
                                "remaining": []})
             if not dry_run:
                 await session.delete(card)
             stats["deleted"] += 1
             continue
+        abstract = await session.scalar(select(Paper.abstract).where(Paper.id == row["paper_id"])) or ""
         new = await generate_paper_card(
-            {"id": str(paper.id), "title": paper.title, "abstract": paper.abstract}, [], [], None
+            {"id": str(row["paper_id"]), "title": row["title"], "abstract": abstract}, [], [], None
         )
         remaining = card_quality_issues(new.model_dump(mode="json"))
         if report is not None:
             report.append({
-                "arxiv_id": paper.arxiv_id, "title": paper.title, "issues": issues,
-                "before": (card.hook or {}).get("text", ""), "after": new.hook.text, "remaining": remaining,
+                "arxiv_id": row["arxiv_id"], "title": row["title"], "issues": issues,
+                "before": (row["hook"] or {}).get("text", ""), "after": new.hook.text, "remaining": remaining,
             })
         if remaining:
             stats["still_unfit"] += 1

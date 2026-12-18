@@ -75,12 +75,16 @@ class Settings(BaseSettings):
     # Upstash Redis (REST): shared cache + rate limits. Unset → both are skipped (local dev, tests, CI).
     upstash_redis_rest_url: str | None = None
     upstash_redis_rest_token: str | None = None
-    rate_limit_per_minute: int = 240
+    rate_limit_per_minute: int = 60
+    rate_limit_heavy_per_minute: int = 20
     rate_limit_auth_per_minute: int = 20
     rate_limit_audio_per_minute: int = 10
     cache_ttl_stats: int = 600
     cache_ttl_paper: int = 3600
     cache_ttl_search: int = 600
+    cache_ttl_stream: int = 600
+    max_anonymous_feed_offset: int = 300
+    expose_openapi_docs: bool = False
 
     # Card/overlay LLM: any OpenAI-compatible chat API (app/services/llm_client.py). Default: Meta Muse
     # Spark 1.3 contributor tier (cheap; Meta may train on what we send, so only public paper text
@@ -92,7 +96,7 @@ class Settings(BaseSettings):
     # minimal | low | medium | high | xhigh (Muse Spark defaults to high, which burns output tokens)
     llm_reasoning_effort: str = "low"
     llm_json_object: bool = False  # send response_format json_object (Fireworks yes; Meta doesn't document it)
-    llm_prompt_version: str = "v2"  # v1 = terse original, v2 = plain-English style guide
+    llm_prompt_version: str = "v3"  # v1 = terse original, v2 = plain-English style guide, v3 = human Substack editor + source-aware
 
     # Fireworks: embeddings + admission reranker only (budget ~$1/month). Not used for chat.
     fireworks_api_key: str | None = None

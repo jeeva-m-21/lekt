@@ -11,6 +11,26 @@ from app.config import settings
 from app.services.upstash import get_redis
 
 WINDOW_SECONDS = 60
+_BLOCKED_BOT_TOKENS: tuple[str, ...] = (
+    "gptbot",
+    "claudebot",
+    "anthropic-ai",
+    "ccbot",
+    "bytespider",
+    "amazonbot",
+    "petalbot",
+    "ahrefsbot",
+    "semrushbot",
+    "mj12bot",
+    "dataforseobot",
+    "scrapy",
+    "omgili",
+)
+
+
+def is_blocked_scraper(request: Request) -> bool:
+    ua = (request.headers.get("user-agent") or "").lower()
+    return any(tok in ua for tok in _BLOCKED_BOT_TOKENS)
 
 
 def client_ip(request: Request) -> str:
@@ -29,7 +49,10 @@ def client_ip(request: Request) -> str:
 
 
 async def rate_limit(request: Request) -> None:
-    """Fixed-window counter in Redis: INCR + EXPIRE in one pipelined round trip. Fails open."""
+    """Block known bulk scrapers and enforce fixed-window rate limits in Redis. Fails open."""
+    if is_blocked_scraper(request):
+        raise HTTPException(status_code=403, detail="automated scraping is not permitted")
+
     redis = get_redis()
     if redis is None:
         return
@@ -38,6 +61,9 @@ async def rate_limit(request: Request) -> None:
     elif request.url.path.startswith("/v1/audio/"):
         # A cache miss runs text-to-speech for the whole brief: far costlier than a read.
         scope, limit = "audio", settings.rate_limit_audio_per_minute
+    elif request.url.path.startswith("/v1/papers/") or bool((request.query_params.get("q") or "").strip()):
+        # Full-document reads and full-text search carry the heaviest DB/Redis payloads.
+        scope, limit = "heavy", settings.rate_limit_heavy_per_minute
     else:
         scope, limit = "api", settings.rate_limit_per_minute
 

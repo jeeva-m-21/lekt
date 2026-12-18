@@ -14,6 +14,7 @@ import asyncio
 import json
 import uuid
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.schemas import PaperCardContent
@@ -110,34 +111,58 @@ def summarize(rows: list[dict[str, Any]]) -> EvalSummary:
     return s
 
 
-async def _load_rows() -> list[dict[str, Any]]:
+def _eval_select_stmt(*, since_hours: int | None = None):
+    """Select only the columns needed for grounding verification (skip audio_script, figures)."""
     from sqlalchemy import select
 
-    from app.database import async_session_factory
     from app.models import PaperCard
 
+    stmt = select(
+        PaperCard.hook,
+        PaperCard.problem,
+        PaperCard.method,
+        PaperCard.results,
+        PaperCard.limitations,
+        PaperCard.model_version,
+        PaperCard.full_document,
+    )
+    if since_hours is not None and since_hours > 0:
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=since_hours)
+        stmt = stmt.where(PaperCard.generated_at >= cutoff)
+    return stmt
+
+
+async def _load_rows(*, since_hours: int | None = None) -> list[dict[str, Any]]:
+    from app.database import async_session_factory
+
     async with async_session_factory() as db:
-        cards = (await db.scalars(select(PaperCard))).all()
+        rows = (await db.execute(_eval_select_stmt(since_hours=since_hours))).mappings().all()
         return [
             {
-                "hook": c.hook,
-                "problem": c.problem,
-                "method": c.method,
-                "results": c.results,
-                "limitations": c.limitations,
-                "audio_script": c.audio_script,
-                "model_version": c.model_version,
-                "full_document": c.full_document,
+                "hook": r["hook"],
+                "problem": r["problem"],
+                "method": r["method"],
+                "results": r["results"],
+                "limitations": r["limitations"],
+                "audio_script": "",
+                "model_version": r["model_version"],
+                "full_document": r["full_document"],
             }
-            for c in cards
+            for r in rows
         ]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--since-hours",
+        type=int,
+        default=None,
+        help="Only evaluate cards generated/updated within the last N hours (saves DB egress).",
+    )
     args = parser.parse_args()
-    s = summarize(asyncio.run(_load_rows()))
+    s = summarize(asyncio.run(_load_rows(since_hours=args.since_hours)))
     if args.json:
         print(json.dumps({**asdict(s), "pass_rate": s.pass_rate, "claim_faithfulness": s.claim_faithfulness}, indent=2))
         return
