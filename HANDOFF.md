@@ -11,9 +11,9 @@ This file is the only place for in-flight state. Keep it short and current, and 
 
 | | |
 | :-- | :-- |
-| `master` | `06957d6` deployed; **local working tree has unpushed egress, bot-protection, and v3 editorial prompt fixes**. |
-| Prod DB | `koiaopozholldkmknwda` (`us-east-2` Ohio) paused/ENOTFOUND since `2026-12-16T16:29Z` (~1 GB/day × 7d = 7 GB); Render `/health` times out on `alembic upgrade head` until `DATABASE_URL` points to the new Supabase DB. |
-| Tests | API 232 passed / 6 skipped (238 passed with `LEKT_TEST_DATABASE_URL`), mobile 36/36, web + mobile + shared typechecks clean, `VERCEL=1 VERCEL_ENV=production next build` OK. |
+| `master` | `f548ade` deployed (`health` & `health/ready` OK on new Supabase DB); **local working tree has unpushed ingest workflow + `use_llm=False` fix**. |
+| Prod DB | New Supabase DB (`DATABASE_URL` updated on Render; confirm Actions secrets `DATABASE_URL` + `UPSTASH_REDIS_REST_URL` and run initial ingest to populate papers). |
+| Tests | API 233 passed / 6 skipped (239 passed with `LEKT_TEST_DATABASE_URL`), mobile 36/36, web + mobile + shared typechecks clean. |
 | Android | **v0.5.3 installed builds are still behind the API** (see Open). |
 
 ## Recently shipped / Ready locally (2026-12-18, egress + bot protection)
@@ -23,6 +23,7 @@ This file is the only place for in-flight state. Keep it short and current, and 
 3. **Anti-scraping guardrails:** added `GET /robots.txt` (`Disallow: /`) and `apps/web/src/app/robots.ts`, hid `/docs`/`/redoc`/`/openapi.json` by default (`expose_openapi_docs=False`), blocked known AI/SEO scraper UAs on `/v1/*` (`403`), lowered general rate limit `240 → 60/min` with a `20/min` heavy bucket (`/v1/papers/*` and `?q=`), and capped anonymous `offset >= 300` before querying Postgres.
 4. **Human Substack-style `v3` prompt + source-aware curation + cleaner figures:** added `SYSTEM_PROMPT_V3` (default `llm_prompt_version="v3"`), banned-phrase readability lint (`readability.py`), `source_context` (`sources`, `upvotes`, `code_url`) + `editorial_note` in `full_paper_pipeline.py` & `daily-ingest.yml`, scored hero-figure selection (`select_hero_figure` penalizing icons/logos), and `referrerPolicy="no-referrer"` on Web figure `<img>` tags.
 5. **Audio kept intact:** MP3s stay on Render local disk (`/app/audio_cache`, 0 Supabase egress), and `audio_script` (~0.8 KB) is unchanged so shared schemas stay intact.
+6. **Eliminated double LLM calls & false ingest failures (pending push):** `harvest_and_generate_cards(..., use_llm=False)` in `daily-ingest.yml` stops `CardLLMClient` from generating old-prompt `verified` cards without `full_document`, `llm_attempted` excludes HTML-less skips from the `<50% grounded` failure check, and `daily-ingest.yml` adds `permissions: contents: read`, `pip` cache, and explicit `HARVEST` logic.
 
 ## Recently shipped (2026-12-12, from the external code review + feed-quality report)
 
