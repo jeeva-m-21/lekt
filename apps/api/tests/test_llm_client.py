@@ -23,9 +23,9 @@ def meta(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "fireworks_api_key", "fw-key")
 
 
-def test_defaults_point_at_muse_spark_contributor() -> None:
+def test_defaults_point_at_muse_ember() -> None:
     assert settings.llm_base_url == "https://api.meta.ai/v1"
-    assert settings.llm_model == "muse-spark-1.3-contributor"
+    assert settings.llm_model == "muse-ember-1.1"
 
 
 async def test_chat_uses_llm_key_and_meta_safe_params(meta) -> None:
@@ -38,7 +38,7 @@ async def test_chat_uses_llm_key_and_meta_safe_params(meta) -> None:
     req, body = seen[0]
     assert str(req.url) == "https://api.meta.ai/v1/chat/completions"
     assert req.headers["authorization"] == "Bearer meta-key"
-    assert body["model"] == "muse-spark-1.3-contributor"
+    assert body["model"] == "muse-ember-1.1"
     assert body["max_completion_tokens"] == 4096 and "max_tokens" not in body
     assert body["reasoning_effort"] == settings.llm_reasoning_effort
     # Meta: json_object isn't documented, and it asks to leave temperature at its default

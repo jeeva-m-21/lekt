@@ -57,7 +57,7 @@ jobs:
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}   # embeddings + reranker only
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}               # card LLM (Meta Muse Spark 1.3 contributor)
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}               # card LLM (Meta Muse Ember 1.1)
           SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}

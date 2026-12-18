@@ -1,6 +1,6 @@
 """One OpenAI-compatible chat call for card generation and the grounded overlay.
 
-Provider comes from settings.llm_* (default: Meta Muse Spark 1.3 contributor). Fireworks is
+Provider comes from settings.llm_* (default: Meta Muse Ember 1.1). Fireworks is
 deliberately not a fallback: it is budgeted for embeddings and reranking only."""
 
 from __future__ import annotations

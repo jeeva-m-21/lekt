@@ -87,13 +87,12 @@ class Settings(BaseSettings):
     expose_openapi_docs: bool = False
 
     # Card/overlay LLM: any OpenAI-compatible chat API (app/services/llm_client.py). Default: Meta Muse
-    # Spark 1.3 contributor tier (cheap; Meta may train on what we send, so only public paper text
-    # goes there, never reader data). Unset LLM_API_KEY → no LLM cards, deterministic summaries only.
+    # Ember 1.1. Unset LLM_API_KEY → no LLM cards, deterministic summaries only.
     llm_api_key: str | None = None
     llm_base_url: str = "https://api.meta.ai/v1"
-    llm_model: str = "muse-spark-1.3-contributor"
+    llm_model: str = "muse-ember-1.1"
     llm_timeout_seconds: float = 240.0
-    # minimal | low | medium | high | xhigh (Muse Spark defaults to high, which burns output tokens)
+    # minimal | low | medium | high | xhigh | max (Muse Ember defaults to max, which burns output tokens)
     llm_reasoning_effort: str = "low"
     llm_json_object: bool = False  # send response_format json_object (Fireworks yes; Meta doesn't document it)
     llm_prompt_version: str = "v3"  # v1 = terse original, v2 = plain-English style guide, v3 = human Substack editor + source-aware
