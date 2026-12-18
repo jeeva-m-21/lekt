@@ -1,6 +1,6 @@
 # HANDOFF — state of work
 
-**Last updated:** 2026-12-12 (code-review + feed-quality fixes pushed; Android client not yet updated). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
+**Last updated:** 2026-12-18 (egress reduction + anti-scraping changes ready locally, not pushed; old Supabase `koiaopozholldkmknwda` paused after 7 GB egress). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
 
 This file is the only place for in-flight state. Keep it short and current, and rewrite it at the end of every session using the template at the bottom:
 - move finished items into "Recently shipped", with evidence;
@@ -11,10 +11,18 @@ This file is the only place for in-flight state. Keep it short and current, and 
 
 | | |
 | :-- | :-- |
-| `master` | pushed 2026-12-12 with the review fixes below. Render runs migration **0008** at boot (additive: new columns + a wider CHECK; no rows rewritten). |
-| Tests | API 221 passed / 6 skipped (227 with `LEKT_TEST_DATABASE_URL`), mobile 36/36, web + mobile + shared typechecks clean, `VERCEL=1 next build` OK. Migration 0008 up/down/up on local Postgres. |
-| Android | **v0.5.3 installed builds are now behind the API** (see Open). |
-| Not verified | Web UI not checked in a browser this session (no Playwright run); live deploy not checked yet. |
+| `master` | `06957d6` deployed; **local working tree has unpushed egress, bot-protection, and v3 editorial prompt fixes**. |
+| Prod DB | `koiaopozholldkmknwda` (`us-east-2` Ohio) paused/ENOTFOUND since `2026-12-16T16:29Z` (~1 GB/day × 7d = 7 GB); Render `/health` times out on `alembic upgrade head` until `DATABASE_URL` points to the new Supabase DB. |
+| Tests | API 232 passed / 6 skipped (238 passed with `LEKT_TEST_DATABASE_URL`), mobile 36/36, web + mobile + shared typechecks clean, `VERCEL=1 VERCEL_ENV=production next build` OK. |
+| Android | **v0.5.3 installed builds are still behind the API** (see Open). |
+
+## Recently shipped / Ready locally (2026-12-18, egress + bot protection)
+
+1. **Eliminated 12×/day `full_document` table scans in ingest:** `card_repair.py` now checks only card text fields + `full_document IS NOT NULL` without pulling `full_document` or `Paper.embedding` (`test_card_repair_query_defers_heavy_columns`); `grounding_eval.py` skips `audio_script`/figures and accepts `--since-hours` (`daily-ingest.yml` runs `--since-hours 24` daily and full-table Mondays / manual dispatch).
+2. **Reduced API Postgres egress & added caching:** `feed.py` defers `Paper.embedding`, `Paper.abstract`, `Paper.search_tsv`, and `Paper.concepts` on `/v1/papers/{id}`, `/v1/streams/*/papers`, `/v1/feed?q=`, and `/v1/audio/{id}.mp3`; `/v1/streams/all/papers` is now cached in Redis (`cache_ttl_stream = 600`) and emits `Cache-Control` alongside `/v1/papers/{id}` and `/v1/stats`; `_FEED_CACHE_TTL_SEC` raised `60s → 600s`; web `PaperDetailLoader.tsx` now reads `lekt-stream-cache:` too.
+3. **Anti-scraping guardrails:** added `GET /robots.txt` (`Disallow: /`) and `apps/web/src/app/robots.ts`, hid `/docs`/`/redoc`/`/openapi.json` by default (`expose_openapi_docs=False`), blocked known AI/SEO scraper UAs on `/v1/*` (`403`), lowered general rate limit `240 → 60/min` with a `20/min` heavy bucket (`/v1/papers/*` and `?q=`), and capped anonymous `offset >= 300` before querying Postgres.
+4. **Human Substack-style `v3` prompt + source-aware curation + cleaner figures:** added `SYSTEM_PROMPT_V3` (default `llm_prompt_version="v3"`), banned-phrase readability lint (`readability.py`), `source_context` (`sources`, `upvotes`, `code_url`) + `editorial_note` in `full_paper_pipeline.py` & `daily-ingest.yml`, scored hero-figure selection (`select_hero_figure` penalizing icons/logos), and `referrerPolicy="no-referrer"` on Web figure `<img>` tags.
+5. **Audio kept intact:** MP3s stay on Render local disk (`/app/audio_cache`, 0 Supabase egress), and `audio_script` (~0.8 KB) is unchanged so shared schemas stay intact.
 
 ## Recently shipped (2026-12-12, from the external code review + feed-quality report)
 
@@ -34,6 +42,8 @@ Source: the owner's `lekt-review-fixes.patch` (applied as-is: collection takeove
 
 ## Open: needs the owner
 
+- [ ] **New Supabase DB + Fireworks model update:** point `DATABASE_URL` in Render + GitHub Actions secrets to the new Supabase project (`us-east-2` Ohio recommended), verify `UPSTASH_REDIS_REST_URL` in GitHub Secrets starts with `https://` (Actions logged `UnsupportedProtocol`), and confirm which Fireworks model(s) to switch to.
+- [ ] **Push permission (R1):** approve pushing the local egress + anti-scraping changes to `origin/master`.
 - [ ] **Android must be updated before people use it signed in** (next session's first job): installed APKs (a) sign in via `lekt://auth` without PKCE → now 400, and (b) send writes without a token → 401, so the outbox keeps (not loses) events until a new APK. Plan: PKCE sign-in + `/app/exchange`, guest token, `expo-secure-store` for the token (Q2), wait for the session before the first fetch (F8), hide empty sections, card time, "Abstract only", reader events, caught-up marker; then v0.6.0 APK (release needs the owner's OK).
 - [ ] **Paid runs (R5), not started:** regenerate the ~24 abstract-only cards (`gh workflow run daily-ingest.yml -f max_cards=24`, ~60 LLM calls) and the 51 old terse v1 cards with `regenerate=` (~130 calls); rerun `llm_eval` on the production model (Muse Spark), ~50 calls (C2).
 - [ ] Earlier items still open: Sentry/Vercel analytics env, Upstash secrets in Actions, pause old Tokyo project, rotate credentials, old demo papers.
