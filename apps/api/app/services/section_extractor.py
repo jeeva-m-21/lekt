@@ -59,6 +59,9 @@ def _collapse_ws(text: str | None) -> str:
     return " ".join(text.split())
 
 
+_FIGURE_PENALTY_RE = re.compile(r"(?:^|[/._-])(logo|icon|badge|favicon)(?:[._-]|$)", re.IGNORECASE)
+
+
 def score_figure_caption(caption: str, fig_id: str = "", url: str = "") -> float:
     """Score a figure by caption keywords to identify the best Hero Figure."""
     if not url:
@@ -72,6 +75,8 @@ def score_figure_caption(caption: str, fig_id: str = "", url: str = "") -> float
 
     if fig_id and re.search(r"(?:^|[._-])f1$", fig_id, re.IGNORECASE):
         score += 1.0
+    if _FIGURE_PENALTY_RE.search(url) or _FIGURE_PENALTY_RE.search(lowered):
+        score -= 2.0
 
     return round(score, 2)
 
@@ -81,7 +86,14 @@ def select_hero_figure(figures: list[dict[str, Any]]) -> dict[str, Any] | None:
     candidates = [fig for fig in figures if fig.get("url")]
     if not candidates:
         return None
-    return max(candidates, key=lambda fig: float(fig.get("score", 0.0)))
+    return max(
+        candidates,
+        key=lambda fig: float(
+            fig["score"]
+            if "score" in fig
+            else score_figure_caption(str(fig.get("caption") or ""), str(fig.get("id") or ""), str(fig.get("url") or ""))
+        ),
+    )
 
 
 def _resolve_figure_url(src: str, base_url: str | None = None) -> str:

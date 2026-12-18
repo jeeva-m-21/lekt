@@ -124,6 +124,10 @@ def test_prompt_version_selects_style_guide(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(fpp.settings, "llm_prompt_version", "v2")
     assert "plain English" in fpp.system_prompt() and "Spell out every acronym" in fpp.system_prompt()
     assert "GROUNDING" in fpp.system_prompt()  # grounding rules are kept verbatim
+    monkeypatch.setattr(fpp.settings, "llm_prompt_version", "v3")
+    assert "busy engineers and builders" in fpp.system_prompt()
+    assert "Source-aware angle" in fpp.system_prompt()
+    assert "GROUNDING" in fpp.system_prompt()
 
 
 def test_eval_reports_readability() -> None:
@@ -156,7 +160,7 @@ async def test_pipeline_stores_readability_report(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
     result = await fpp.process_paper_full_pipeline("T", "2501.00001")
     report = result["full_document"]["readability"]
-    assert report["issues"] == [] and report["flesch"] > 0 and report["prompt"] in ("v1", "v2")
+    assert report["issues"] == [] and report["flesch"] > 0 and report["prompt"] in ("v1", "v2", "v3")
 
 
 def test_model_and_benchmark_names_are_not_jargon_acronyms() -> None:
@@ -195,3 +199,64 @@ def test_hooks_over_twenty_words_are_sent_back() -> None:
     assert any("at most 20" in i for i in issues)
     short = readability_issues({"hook": {"text": "A sparse attention design makes long prompts four times cheaper to serve."}})
     assert not any("at most 20" in i for i in short)
+
+
+def test_robotic_boilerplate_phrases_are_flagged_while_contractions_pass() -> None:
+    robotic = readability_issues(
+        _card(
+            "This paper proposes a new method for caching attention states quickly.",
+            method="The authors present a mechanism that paves the way for fast inference.",
+        )
+    )
+    joined = " ".join(robotic).lower()
+    assert "robotic" in joined or "boilerplate" in joined
+
+    conversational = readability_issues(
+        _card(
+            "Long prompts eat memory, so this cache trick cuts usage by 4x.",
+            method="It doesn't keep every key; it drops low-impact tokens so the GPU does half the work.",
+        )
+    )
+    assert conversational == []
+
+
+async def test_source_context_and_editorial_note_flow_through_pipeline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typing import Any
+
+    from app.services import full_paper_pipeline as fpp
+    from app.services.paper_parser import ParsedFigure
+    from tests.test_grounded_overlay import _doc, _overlay
+
+    doc = _doc()
+    doc.figures = [
+        ParsedFigure(id="fig-1", label="Figure 1", url="https://arxiv.org/html/2501.00001/logo.png", caption="Project icon"),
+        ParsedFigure(id="fig-2", label="Figure 2", url="https://arxiv.org/html/2501.00001/arch.png", caption="System architecture overview"),
+    ]
+    seen_ctx: list[dict[str, Any] | None] = []
+
+    async def fake_parse(arxiv_id: str) -> Any:
+        return doc
+
+    async def fake_llm(
+        title: str, parsed_doc: Any, feedback: str | None = None, source_context: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        seen_ctx.append(source_context)
+        return _overlay(
+            editorial_note="Trending on Hacker News, 84 points.",
+            section_guides=[{"section_id": "sec-1", "compact_lead": "Intro", "compact_bullets": [], "compact_figure_ids": ["fig-1", "fig-2"]}],
+        )
+
+    monkeypatch.setattr(fpp, "fetch_and_parse_paper", fake_parse)
+    monkeypatch.setattr(fpp, "generate_overlay_with_llm", fake_llm)
+
+    src = {"sources": ["hackernews", "arxiv"], "upvotes": 84, "code_url": "https://github.com/org/repo"}
+    prompt_json = fpp._build_user_prompt("T", doc, source_context=src)
+    assert '"source_context"' in prompt_json and "hackernews" in prompt_json
+
+    result = await fpp.process_paper_full_pipeline("T", "2501.00001", source_context=src)
+    assert seen_ctx == [src]
+    assert result is not None
+    assert result["full_document"]["editorial_note"] == "Trending on Hacker News, 84 points."
+    assert result["key_figure_url"] == "https://arxiv.org/html/2501.00001/arch.png"

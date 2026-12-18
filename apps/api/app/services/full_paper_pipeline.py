@@ -16,6 +16,7 @@ from app.services.grounding_verifier import VerificationResult, verify_card
 from app.services.llm_client import chat_completion
 from app.services.paper_parser import ParsedPaperDocument, fetch_and_parse_paper
 from app.services.readability import flesch_reading_ease, readability_issues
+from app.services.section_extractor import select_hero_figure
 
 # 1 first try + up to 2 corrective re-prompts (malformed JSON or ungrounded claims)
 MAX_OVERLAY_ATTEMPTS = 3
@@ -117,15 +118,64 @@ Good bullet: "Within a frame, the model looks at the whole picture. Across frame
 """ + _GROUNDING_RULE + """
 Return ONLY valid JSON matching the requested schema."""
 
-PROMPTS = {"v1": SYSTEM_PROMPT_V1, "v2": SYSTEM_PROMPT_V2}
+SYSTEM_PROMPT_V3 = """You are the editor of a daily research digest read by busy engineers and builders.
+Turn a paper's grounded facts into a card that feels written by a sharp, honest colleague, not a tool.
+
+ACCURACY (non-negotiable)
+- Every claim, number, and quote must come from the paper text or provided source_context. Never invent results, benchmarks, or consensus.
+- Never claim what "everyone assumed", "the community believes", or "engineers are debating" unless stated in the paper or source_context.
+- If a limitation isn't stated or clearly implied, say less rather than speculate.
+
+VOICE & RHYTHM
+- Write to one reader ("you" where natural), explaining why it matters to someone who builds or runs systems.
+- Active voice. Contractions are fine (it's, don't, can't). Concrete numbers or examples over adjectives.
+- One idea per sentence (target 12-20 words, max 30). Mix short punches after longer sentences. Vary consecutive bullet openers and sentence shapes.
+- Expand technical acronyms on first use, e.g. "key-value (KV) cache" (keep AI, ML, LLM, GPU, CPU, API, NLP and model/dataset names like Llama 3, SigLIP 2, MMLU as-is). No math notation ($...$ or LaTeX) in feed bullets/hook.
+- Banned phrases (rewrite if caught): "This paper proposes", "The authors present/propose", "In this work", "We introduce", "novel", "leverages", "state-of-the-art", "robust", "comprehensive", "significant improvements", "facilitates", "demonstrates the effectiveness of", "paves the way", "delve".
+
+HOOK & STRUCTURE
+- hook_text: Open with the stakes (what changed, costs/saves, or a paper-stated tension). Max 20 words and 160 chars. Vary style (surprise, number, problem, consequence).
+- paper_type: "method" | "survey" | "benchmark" | "position". Adapt content accordingly (for surveys: Scope, Taxonomy, Takeaways, Open Gaps; never invent experiments for non-method papers).
+- Keep all four layers (problem, method, results, limitations) with 1-3 bullets each (at least 1 bullet per layer; never pad to 3). Put the sharpest point first.
+- Results: headline number first, then comparison, then catch (scale, dataset, conditions).
+- Limitations: plain and specific ("only tested up to 7B"), never "further work is needed".
+- section_guides: for EACH provided section_id, 3-5 points (2-4 sentences each) in the same plain style; inline $LaTeX$ is allowed here only when essential.
+- figure_reasons: choose figures that explain architecture, intuition, or results; 1 sentence each.
+- glossary: 6-10 domain terms (term, plain-English definition, how this paper uses it).
+- audio_script: ~120 spoken words: what changed, how it works, key number, main catch.
+
+Source-aware angle (use source_context.sources, upvotes, code_url if provided)
+- hackernews: practical reality check — throughput, memory, cost, production gotchas, whether benchmarks generalize.
+- huggingface (especially with code_url): builder's lens — model size, training recipe, what's released, how it compares to baselines you can run.
+- arxiv only: conceptual lens — core idea, why the mechanism works, sharpest open question.
+- editorial_note (optional): 1 short sentence on why it surfaced today using ONLY source_context (e.g. "Trending on Hacker News, 84 points"); null if no signal.
+
+EXAMPLES (tone only; never copy facts)
+- Hook before: "This paper proposes a new method for reducing KV-cache memory."
+- Hook after: "Long contexts are mostly a memory problem. This cuts KV-cache use by 4x with under 1% accuracy loss."
+- Method before: "The authors leverage a novel attention mechanism to facilitate improved throughput."
+- Method after: "It drops attention heads that barely change the output, so the model does about half the work per token."
+- Results before: "Significant improvements were observed across benchmarks."
+- Results after: "It beat the strongest baseline by 11 points on GSM8K and tied it on the other three."
+- Limitation before: "Future work may explore larger models."
+- Limitation after: "Everything was tested at 7B or smaller, so the 70B case is a guess."
+
+Silent self-edit before replying: (1) Hook gives a reason to read? (2) Abstract words replaced with numbers/examples? (3) No 3 consecutive bullets with same length/opener? (4) Sounds natural out loud? (5) Cut fluff. (6) Verify every number and quote.
+
+""" + _GROUNDING_RULE + """
+Return ONLY valid JSON matching the requested schema."""
+
+PROMPTS = {"v1": SYSTEM_PROMPT_V1, "v2": SYSTEM_PROMPT_V2, "v3": SYSTEM_PROMPT_V3}
 
 
 def system_prompt() -> str:
-    return PROMPTS.get(settings.llm_prompt_version, SYSTEM_PROMPT_V2)
+    return PROMPTS.get(settings.llm_prompt_version, SYSTEM_PROMPT_V3)
 
 
 
-def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
+def _build_user_prompt(
+    title: str, doc: ParsedPaperDocument, source_context: dict[str, Any] | None = None
+) -> str:
     sec_summaries = []
     # Muse Spark input is cheap ($0.10/M tokens): ~4k chars x 14 sections ≈ 15k tokens ≈ $0.0015 per call.
     # The old 1,400-char excerpts starved the model of the details professionals want.
@@ -148,20 +198,27 @@ def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
         for f in doc.figures[:12]
     ]
 
+    bullet_desc = (
+        "string (2-3 sentences with specifics)"
+        if settings.llm_prompt_version in ("v1", "v2")
+        else "string (1-3 sentences; 1-3 bullets per layer, never pad)"
+    )
     schema_hint = {
         "hook_text": (
             "string (<= 100 chars)" if settings.llm_prompt_version == "v1"
-            else "string: one plain-English sentence, <= 160 chars"
+            else "string: stakes first, <= 20 words and <= 160 chars"
         ),
+        "paper_type": "method | survey | benchmark | position",
         "impact_badge": "string (short metric or topic tag, <= 24 chars)",
+        "editorial_note": "string or null (1 short sentence from source_context only)",
         "scope_tags": ["string"],
         "abstract_compact": "string (3-4 sentences)",
         "hook_evidence": {"section_id": "sec-3", "quote": "verbatim sentence fragment"},
-        "problem_bullets": [{"lead": "string", "text": "string (2-3 sentences with specifics)", "chips": ["string"], "evidence": {"section_id": "sec-1", "quote": "verbatim"}}],
-        "method_bullets": [{"lead": "string", "text": "string (2-3 sentences with specifics)", "chips": ["string"], "evidence": {"section_id": "sec-2", "quote": "verbatim"}}],
-        "results_bullets": [{"lead": "string", "text": "string (2-3 sentences with specifics)", "chips": ["string"], "evidence": {"section_id": "sec-4", "quote": "verbatim"}}],
+        "problem_bullets": [{"lead": "string", "text": bullet_desc, "chips": ["string"], "evidence": {"section_id": "sec-1", "quote": "verbatim"}}],
+        "method_bullets": [{"lead": "string", "text": bullet_desc, "chips": ["string"], "evidence": {"section_id": "sec-2", "quote": "verbatim"}}],
+        "results_bullets": [{"lead": "string", "text": bullet_desc, "chips": ["string"], "evidence": {"section_id": "sec-4", "quote": "verbatim"}}],
         "metrics": [{"dataset": "string", "metric": "string", "value": "string", "baseline": "string"}],
-        "limitations_bullets": [{"lead": "string", "text": "string (2-3 sentences with specifics)", "chips": ["string"], "evidence": {"section_id": "sec-5", "quote": "verbatim"}}],
+        "limitations_bullets": [{"lead": "string", "text": bullet_desc, "chips": ["string"], "evidence": {"section_id": "sec-5", "quote": "verbatim"}}],
         "audio_script": "string (~120 spoken words)",
         "section_guides": [
             {
@@ -177,16 +234,16 @@ def _build_user_prompt(title: str, doc: ParsedPaperDocument) -> str:
         "recall_answer": "string",
     }
 
-    return json.dumps(
-        {
-            "title": title,
-            "abstract": doc.abstract_original[:2000],
-            "sections": sec_summaries,
-            "figures": figs,
-            "required_json_schema": schema_hint,
-        },
-        ensure_ascii=False,
-    )
+    payload: dict[str, Any] = {
+        "title": title,
+        "abstract": doc.abstract_original[:2000],
+        "sections": sec_summaries,
+        "figures": figs,
+        "required_json_schema": schema_hint,
+    }
+    if source_context:
+        payload["source_context"] = source_context
+    return json.dumps(payload, ensure_ascii=False)
 
 
 class OverlayResponseError(ValueError):
@@ -194,11 +251,14 @@ class OverlayResponseError(ValueError):
 
 
 async def generate_overlay_with_llm(
-    title: str, doc: ParsedPaperDocument, feedback: str | None = None
+    title: str,
+    doc: ParsedPaperDocument,
+    feedback: str | None = None,
+    source_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     messages = [
         {"role": "system", "content": system_prompt()},
-        {"role": "user", "content": _build_user_prompt(title, doc)},
+        {"role": "user", "content": _build_user_prompt(title, doc, source_context=source_context)},
     ]
     if feedback:
         messages.append(
@@ -252,6 +312,7 @@ class OverlayPayload(BaseModel):
     hook_evidence: Evidence | None = None
     paper_type: Literal["method", "survey", "benchmark", "position"] | None = None
     impact_badge: str | None = None
+    editorial_note: str | None = None
     scope_tags: list[str] = Field(default_factory=list)
     abstract_compact: str = ""
     problem_bullets: list[OverlayBullet] = Field(min_length=1)
@@ -369,7 +430,11 @@ def build_grounded_card(
 
 
 async def generate_grounded_overlay(
-    title: str, doc: ParsedPaperDocument, *, trace: list[dict[str, Any]] | None = None
+    title: str,
+    doc: ParsedPaperDocument,
+    *,
+    trace: list[dict[str, Any]] | None = None,
+    source_context: dict[str, Any] | None = None,
 ) -> tuple[OverlayPayload | None, VerificationResult | None, int]:
     """Validate → verify → re-prompt loop. Returns the best attempt (fewest ungrounded claims).
 
@@ -383,7 +448,11 @@ async def generate_grounded_overlay(
     for attempts in range(1, MAX_OVERLAY_ATTEMPTS + 1):
         started = time.perf_counter()
         try:
-            raw = await generate_overlay_with_llm(title, doc, feedback)
+            raw = (
+                await generate_overlay_with_llm(title, doc, feedback, source_context=source_context)
+                if source_context is not None
+                else await generate_overlay_with_llm(title, doc, feedback)
+            )
             overlay = OverlayPayload.model_validate(raw)
         except OverlayResponseError as exc:
             feedback = (
@@ -469,7 +538,11 @@ def prune_ungrounded_bullets(
 
 
 async def process_paper_full_pipeline(
-    title: str, arxiv_id: str, fallback_abstract: str = ""
+    title: str,
+    arxiv_id: str,
+    fallback_abstract: str = "",
+    *,
+    source_context: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Run lossless ar5iv parse + LLM compact overlay for one genuine paper."""
     doc = await fetch_and_parse_paper(arxiv_id)
@@ -479,7 +552,9 @@ async def process_paper_full_pipeline(
     if not doc.abstract_original and fallback_abstract:
         doc.abstract_original = fallback_abstract
 
-    parsed, verification, attempts = await generate_grounded_overlay(title, doc)
+    parsed, verification, attempts = await generate_grounded_overlay(
+        title, doc, source_context=source_context
+    )
     if parsed is None or verification is None:
         raise RuntimeError(f"overlay failed schema validation after {attempts} attempts")
     grounded_card, verification = build_grounded_card(parsed, doc, was_repaired=attempts > 1)
@@ -497,6 +572,7 @@ async def process_paper_full_pipeline(
         "source_url": doc.source_url,
         "scope_tags": overlay.get("scope_tags", [])[:4],
         "paper_type": overlay.get("paper_type") or "method",
+        "editorial_note": (overlay.get("editorial_note") or "").strip() or None,
         "abstract_compact": overlay.get("abstract_compact") or overlay.get("hook_text", ""),
         "abstract_original": doc.abstract_original,
         "figures": [
@@ -547,15 +623,17 @@ async def process_paper_full_pipeline(
         },
     }
 
-    # Pick first LLM-selected figure as hero figure for Feed Card
-    selected_fig_ids = [
+    # Pick best hero figure among LLM-selected figures first, falling back to all figures.
+    selected_fig_ids = {
         fid
         for sec in full_document["sections"]
         for fid in sec.get("compact_figure_ids", [])
-    ]
-    hero_fig = next(
-        (f for f in full_document["figures"] if f["id"] in selected_fig_ids),
-        full_document["figures"][0] if full_document["figures"] else None,
+    }
+    selected_figs = [f for f in full_document["figures"] if f["id"] in selected_fig_ids]
+    hero_fig = (
+        select_hero_figure(selected_figs)
+        or select_hero_figure(full_document["figures"])
+        or (full_document["figures"][0] if full_document["figures"] else None)
     )
 
     return {

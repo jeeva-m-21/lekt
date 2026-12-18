@@ -30,6 +30,11 @@ _TOKEN_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9]*\b")
 _INLINE_MATH_RE = re.compile(r"\$[^$]+\$|\\[a-zA-Z]+")
 _MATRIX_RE = re.compile(r"\\begin\{")
 _LABEL_START_RE = re.compile(r"^\s*\S+(?:\s+\S+){0,2}:\s")
+_ROBOTIC_PHRASES_RE = re.compile(
+    r"\b(?:this paper proposes|the authors (?:propose|present)|in this work|we introduce|"
+    r"paves the way|demonstrates the effectiveness of|significant improvements|delves?(?: into)?)\b",
+    re.IGNORECASE,
+)
 
 
 def _sentences(text: str) -> list[str]:
@@ -117,6 +122,8 @@ def readability_issues(card: dict[str, Any]) -> list[str]:
         is_results = field.startswith("results")
         if (is_results and _MATRIX_RE.search(text)) or (not is_results and field != "audio_script" and _INLINE_MATH_RE.search(text)):
             issues.append(f"{field}: contains math notation; describe it in words (keep equations for the reader view)")
+        if field != "audio_script" and (hit := _ROBOTIC_PHRASES_RE.search(text)):
+            issues.append(f"{field}: robotic boilerplate ('{hit.group(0)}'); rewrite directly for the reader")
     acr = undefined_acronyms(card)
     if acr:
         issues.append("undefined acronyms: " + ", ".join(acr[:8])
