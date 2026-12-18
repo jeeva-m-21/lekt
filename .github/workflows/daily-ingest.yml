@@ -112,7 +112,14 @@ jobs:
                       async with sem:
                           try:
                               result = await process_paper_full_pipeline(
-                                  paper.title, paper.arxiv_id, paper.abstract
+                                  paper.title,
+                                  paper.arxiv_id,
+                                  paper.abstract,
+                                  source_context={
+                                      "sources": list(paper.sources or []),
+                                      "upvotes": paper.community_upvotes or 0,
+                                      "code_url": paper.code_url,
+                                  },
                               )
                               return paper, card, result, None
                           except Exception as exc:
@@ -158,6 +165,7 @@ jobs:
                           card.full_document = result["full_document"]
                           card.model_version = result["model_version"]
                           card.verification_status = result["verification_status"]
+                          card.generated_at = datetime.now(timezone.utc)
                           paper.ar5iv_url = result["full_document"]["source_url"]
                           paper.word_count = full_text_word_count(result["full_document"])
                           await db.commit()
@@ -201,11 +209,15 @@ jobs:
           asyncio.run(main())
           PY
 
-      - name: Grounding eval (re-verifies every stored card)
+      - name: Grounding eval (recent cards daily; full table Mondays or manual)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DB_FALLBACK_TO_MOCK: "false"
           STANDALONE_DEV_MODE: "false"
         working-directory: apps/api
         run: |
-          python -m app.services.grounding_eval | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || { [ "${{ github.event.schedule }}" = "0 6 * * *" ] && [ "$(date -u +%u)" = "1" ]; }; then
+            python -m app.services.grounding_eval | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            python -m app.services.grounding_eval --since-hours 24 | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
