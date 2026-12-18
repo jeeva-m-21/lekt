@@ -114,6 +114,7 @@ async def harvest_and_generate_cards(
     max_pages: int = 1,
     max_cards: int = 15,
     harvest: bool = True,
+    use_llm: bool = True,
 ) -> dict[str, int]:
     """Harvest every enabled source, then generate grounded PaperCards for the best uncarded papers.
 
@@ -177,7 +178,7 @@ async def harvest_and_generate_cards(
         ).all()
         uncarded += [p for p in backlog if p.id not in taken][: max_cards - len(uncarded)]
 
-    llm_client = CardLLMClient() if llm_configured() else None
+    llm_client = CardLLMClient() if (use_llm and llm_configured()) else None
     model_tag = settings.llm_model if llm_client else "deterministic-v1"
 
     cards_created = 0
