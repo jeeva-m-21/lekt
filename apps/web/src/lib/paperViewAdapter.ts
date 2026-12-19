@@ -326,7 +326,12 @@ export function buildFullPaperViewModel(item: FeedItem): FullPaperViewModel {
       abstractCompact: fd.abstract_compact ?? card.hook.text,
       abstractOriginal: fd.abstract_original ?? card.hook.text,
       figures: fdFigures,
-      sections: fdSections,
+      sections: fdSections.filter(
+        (sec) =>
+          sec.compactBullets.length > 0 ||
+          sec.originalBlocks.length > 0 ||
+          sec.compactFigureIds.length > 0
+      ),
       metrics: card.results.metrics,
       glossary: mergedGlossary,
       recallPrompt:
@@ -421,7 +426,14 @@ export function buildFullPaperViewModel(item: FeedItem): FullPaperViewModel {
         card.limitations.citations
       ),
     },
-  ];
+  ]
+    .filter(
+      (sec) =>
+        sec.compactBullets.length > 0 ||
+        sec.originalBlocks.length > 0 ||
+        sec.compactFigureIds.length > 0
+    )
+    .map((sec, idx) => ({ ...sec, number: String(idx + 1) }));
 
   const recallPrompt = `In your own words, what specific bottleneck does "${paper.title}" solve, and what mechanism makes it work?`;
   const recallAnswer = [
