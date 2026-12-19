@@ -1,6 +1,6 @@
 # HANDOFF — state of work
 
-**Last updated:** 2026-12-18 (egress reduction + anti-scraping changes ready locally, not pushed; old Supabase `koiaopozholldkmknwda` paused after 7 GB egress). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
+**Last updated:** 2026-12-19 (Upstash Redis live at `Cache generation: 5`; web `streamCache` + empty-section hiding + `section_extractor` figure/URL fixes committed; `daily-ingest.yml` regenerating `2612.26424,2612.28743,2612.23815`). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
 
 This file is the only place for in-flight state. Keep it short and current, and rewrite it at the end of every session using the template at the bottom:
 - move finished items into "Recently shipped", with evidence;
@@ -11,10 +11,17 @@ This file is the only place for in-flight state. Keep it short and current, and 
 
 | | |
 | :-- | :-- |
-| `master` | `87be536` deployed; **local working tree switches card LLM default from retired `muse-spark-1.3-contributor` (404) to `muse-ember-1.1`**. |
-| Prod DB | New Supabase DB populated with initial harvest (`104` admitted papers, `9` `summary` cards from run `50348381539`, which failed LLM upgrade on `api.meta.ai/v1/chat/completions` `404`). |
-| Tests | API 233 passed / 6 skipped (239 passed with `LEKT_TEST_DATABASE_URL`), mobile 36/36, web + mobile + shared typechecks clean. |
+| `master` | `5042cab` + web/API bug-fix commits (`streamCache`, empty-section hiding, `section_extractor` URL/figure fixes). |
+| Prod DB | New Supabase DB (`aws-1-us-east-2.pooler.supabase.com`), `24` cards checked (`0` unfit) after run `50478091842` (`5/5` HTML upgrades grounded, `grounding=1.0`, `99.4%` claim faithfulness `308/310`, `Cache generation: 5`). |
+| Tests | API 234 passed / 6 skipped, web 7/7 (`node --test apps/web/tests/*.test.mjs`), mobile 36/36, web + mobile + shared typechecks clean, `VERCEL=1 next build` green. |
 | Android | **v0.5.3 installed builds are still behind the API** (see Open). |
+
+## Recently shipped (2026-12-19, reader & cache fixes)
+
+1. **Web `sessionStorage` sticky 0-card fix:** added `apps/web/src/lib/streamCache.ts` + `tests/streamCache.test.mjs`, wired into `FeedList.tsx` — evicts/refuses empty `{items: [], total: 0}` snapshots and revalidates entries older than 60s while preserving scrolled pages when top IDs match.
+2. **Web reader empty-section hiding:** `apps/web/src/lib/paperViewAdapter.ts` (+ `tests/paperViewAdapter.test.mjs`) drops empty sections in both `full_document` and fallback modes and renumbers fallback sections sequentially (fixes blank headers in reader + TOC).
+3. **API figure extraction & URL resolution:** `apps/api/app/services/section_extractor.py` (+ `tests/test_sprint2_pipeline.py`) skips `<figure>` entries without an image URL (e.g. inline `<svg class="ltx_picture">` / `<table>` captions) and ensures relative figure URLs keep the arXiv ID segment when `base_url` lacks a trailing slash.
+4. **Verified live `daily-ingest.yml` run `50478091842`:** Upstash Redis connected (`Cache generation: 5`), 7 new basic cards created, 5/5 HTML cards upgraded with `muse-ember-1.1` (`grounding=1.0`, `92.3%` card pass rate, `99.4%` claim faithfulness `308/310`).
 
 ## Recently shipped / Ready locally (2026-12-18, egress + bot protection)
 
@@ -43,10 +50,9 @@ Source: the owner's `lekt-review-fixes.patch` (applied as-is: collection takeove
 
 ## Open: needs the owner
 
-- [ ] **Push permission (R1):** approve pushing the `muse-ember-1.1` model switch to `origin/master` and re-running `daily-ingest.yml` (`max_cards=10`, `harvest=false`) to upgrade the 9 basic cards. Also verify `UPSTASH_REDIS_REST_URL` in GitHub Secrets starts with `https://` (`UnsupportedProtocol` still appeared in run `50348381539`).
 - [ ] **Android must be updated before people use it signed in** (next session's first job): installed APKs (a) sign in via `lekt://auth` without PKCE → now 400, and (b) send writes without a token → 401, so the outbox keeps (not loses) events until a new APK. Plan: PKCE sign-in + `/app/exchange`, guest token, `expo-secure-store` for the token (Q2), wait for the session before the first fetch (F8), hide empty sections, card time, "Abstract only", reader events, caught-up marker; then v0.6.0 APK (release needs the owner's OK).
-- [ ] **Paid runs (R5), not started:** regenerate the ~24 abstract-only cards (`gh workflow run daily-ingest.yml -f max_cards=24`, ~60 LLM calls) and the 51 old terse v1 cards with `regenerate=` (~130 calls); rerun `llm_eval` on the production model (Muse Spark), ~50 calls (C2).
-- [ ] Earlier items still open: Sentry/Vercel analytics env, Upstash secrets in Actions, pause old Tokyo project, rotate credentials, old demo papers.
+- [ ] **Verify regenerated HN cards:** confirm `2612.26424`, `2612.28743`, `2612.23815` moved to `verified`/`repaired` with `full_document` after the dispatched `daily-ingest.yml` run.
+- [ ] Earlier items still open: Sentry/Vercel analytics env, pause old Tokyo project, rotate credentials.
 
 ## Next steps (in priority order)
 
