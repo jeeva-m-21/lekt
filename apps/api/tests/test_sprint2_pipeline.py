@@ -73,6 +73,35 @@ def test_parse_ar5iv_html_extracts_sections_and_ranks_hero_figure() -> None:
     assert hero["id"] == "S1.F1"
 
 
+def test_parse_ar5iv_html_skips_url_less_figures() -> None:
+    html = """
+    <html><body>
+      <figure class="ltx_figure" id="S2.F1">
+        <svg class="ltx_picture"><path d="M 0 0 L 10 10"/></svg>
+        <figcaption>Figure 1: Inline TikZ diagram without img src.</figcaption>
+      </figure>
+      <figure class="ltx_table" id="S3.T1">
+        <table><tr><td>1</td></tr></table>
+        <figcaption>Table 1: Verified properties.</figcaption>
+      </figure>
+      <figure class="ltx_figure" id="S4.F2">
+        <img src="assets/plot.png" alt="plot" />
+        <figcaption>Figure 2: Accuracy comparison across benchmarks.</figcaption>
+      </figure>
+    </body></html>
+    """
+    parsed = parse_ar5iv_html(html, base_url="https://arxiv.org/html/2612.26424")
+    assert [f["id"] for f in parsed["figures"]] == ["S4.F2"]
+    assert parsed["figures"][0]["url"] == "https://arxiv.org/html/2612.26424/assets/plot.png"
+
+    from app.services.section_extractor import _FallbackAr5ivParser
+
+    fb = _FallbackAr5ivParser(base_url="https://arxiv.org/html/2612.26424")
+    fb.feed(html)
+    fb.close()
+    assert [f["id"] for f in fb.figures] == ["S4.F2"]
+
+
 async def test_extract_from_arxiv_id_ar5iv_and_abstract_fallback() -> None:
     def _handler(request: httpx.Request) -> httpx.Response:
         if "2407.08608" in str(request.url):

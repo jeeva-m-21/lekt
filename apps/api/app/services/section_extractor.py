@@ -103,7 +103,8 @@ def _resolve_figure_url(src: str, base_url: str | None = None) -> str:
     if cleaned.startswith(("http://", "https://", "data:")):
         return cleaned
     if base_url:
-        return urljoin(base_url, cleaned)
+        base = base_url if base_url.endswith("/") else f"{base_url}/"
+        return urljoin(base, cleaned)
     return cleaned
 
 
@@ -225,7 +226,7 @@ class _FallbackAr5ivParser(HTMLParser):
                 self._in_figure = False
                 if self._current_figure is not None:
                     fig = self._current_figure
-                    if fig["url"] or fig["caption"]:
+                    if fig["url"]:
                         fig["score"] = score_figure_caption(
                             fig["caption"], fig["id"], fig["url"]
                         )
@@ -303,7 +304,7 @@ def _parse_with_bs4(html: str, base_url: str | None = None) -> dict[str, Any]:
         url = _resolve_figure_url(img.get("src", "") if img else "", base_url)
         cap_el = fig.find("figcaption")
         caption = _collapse_ws(cap_el.get_text(" ")) if cap_el else ""
-        if url or caption:
+        if url:
             figures.append(
                 {
                     "id": fig_id,
