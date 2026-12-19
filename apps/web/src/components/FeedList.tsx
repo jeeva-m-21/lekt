@@ -26,6 +26,12 @@ import {
   type StreamSort,
   type SyncDeltaResponse,
 } from "../lib/api";
+import {
+  STREAM_CACHE_PREFIX,
+  clearStreamSessionCache as clearStreamCacheStorage,
+  readStreamSessionCache,
+  writeStreamSessionCache,
+} from "../lib/streamCache";
 import { useSyncStream } from "../lib/useSyncStream";
 import { PaperCard } from "./PaperCard";
 import { ReaderPane } from "./ReaderPane";
@@ -221,25 +227,9 @@ function sortFeedItems(list: FeedItem[], sort: StreamSort): FeedItem[] {
   return copy.sort((a, b) => b.ranking_meta.score - a.ranking_meta.score);
 }
 
-const STREAM_CACHE_PREFIX = "lekt-stream-cache:";
-
 function clearStreamSessionCache(streamId?: string): void {
   if (typeof window === "undefined") return;
-  try {
-    const keysToRemove: string[] = [];
-    for (let i = 0; i < window.sessionStorage.length; i += 1) {
-      const key = window.sessionStorage.key(i);
-      if (!key || !key.startsWith(STREAM_CACHE_PREFIX)) continue;
-      if (!streamId || key.startsWith(`${STREAM_CACHE_PREFIX}${streamId}:`)) {
-        keysToRemove.push(key);
-      }
-    }
-    for (const key of keysToRemove) {
-      window.sessionStorage.removeItem(key);
-    }
-  } catch {
-    // Ignore storage errors
-  }
+  clearStreamCacheStorage(window.sessionStorage, streamId);
 }
 
 export function FeedList({ items: initialItems }: FeedListProps) {
@@ -617,35 +607,34 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     const reqId = ++streamRequestIdRef.current;
     const controller = new AbortController();
 
+    let shownItems: FeedItem[] | null = null;
+    let sessionHitNextCursor: string | null = null;
+
     if (typeof window !== "undefined") {
-      try {
-        const raw = window.sessionStorage.getItem(streamCacheKey);
-        if (raw) {
-          const cached = JSON.parse(raw) as StreamFeedResponse;
-          if (cached && Array.isArray(cached.items) && typeof cached.total === "number") {
-            setStreamState({
-              key: streamCacheKey,
-              items: cached.items,
-              nextCursor: cached.next_cursor ?? null,
-              total: cached.total,
-            });
-            setStreamOffline(false);
-            if (activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch) {
-              setAllPapersTotal(cached.total);
-            }
-            setIsLoadingFeed(false);
-            return () => controller.abort();
-          }
+      const sessionHit = readStreamSessionCache(window.sessionStorage, streamCacheKey);
+      if (sessionHit) {
+        shownItems = sessionHit.response.items;
+        sessionHitNextCursor = sessionHit.response.next_cursor;
+        setStreamState({
+          key: streamCacheKey,
+          items: sessionHit.response.items,
+          nextCursor: sessionHit.response.next_cursor,
+          total: sessionHit.response.total,
+        });
+        setStreamOffline(false);
+        if (activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch) {
+          setAllPapersTotal(sessionHit.response.total);
         }
-      } catch {
-        // ignore storage errors
+        if (sessionHit.isFresh) {
+          setIsLoadingFeed(false);
+          return () => controller.abort();
+        }
       }
     }
 
     const isDefaultView =
       activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch && sort === "relevance";
-    let shownItems: FeedItem[] | null = null;
-    if (isDefaultView) {
+    if (!shownItems && isDefaultView) {
       const snap = readStoredJson<LastFeedSnapshot>(STORAGE_KEYS.lastFeed);
       if (
         snap &&
@@ -680,8 +669,26 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       .then((res) => {
         if (controller.signal.aborted || reqId !== streamRequestIdRef.current) return;
         if (res) {
-          if (shownItems && !sameTopIds(shownItems, res.items)) {
+          let cachedPayload: StreamFeedResponse = res;
+          if (res.items.length > 0 && shownItems && !sameTopIds(shownItems, res.items)) {
             setPendingFresh({ key: streamCacheKey, res });
+          } else if (
+            shownItems &&
+            res.items.length > 0 &&
+            shownItems.length > res.items.length &&
+            sameTopIds(shownItems, res.items)
+          ) {
+            cachedPayload = {
+              items: shownItems,
+              next_cursor: sessionHitNextCursor ?? res.next_cursor,
+              total: res.total,
+            };
+            setStreamState({
+              key: streamCacheKey,
+              items: cachedPayload.items,
+              nextCursor: cachedPayload.next_cursor,
+              total: cachedPayload.total,
+            });
           } else {
             setStreamState({
               key: streamCacheKey,
@@ -694,15 +701,11 @@ export function FeedList({ items: initialItems }: FeedListProps) {
           if (activeStreamId === "all" && selectedSources.length === 0 && !debouncedSearch) {
             setAllPapersTotal(res.total);
           }
-          if (isDefaultView) {
+          if (isDefaultView && res.items.length > 0) {
             writeStoredJson(STORAGE_KEYS.lastFeed, { savedAt: Date.now(), res } satisfies LastFeedSnapshot);
           }
           if (typeof window !== "undefined") {
-            try {
-              window.sessionStorage.setItem(streamCacheKey, JSON.stringify(res));
-            } catch {
-              // ignore storage quota errors
-            }
+            writeStreamSessionCache(window.sessionStorage, streamCacheKey, cachedPayload);
           }
         } else if (!shownItems) {
           setStreamOffline(true);
@@ -749,16 +752,11 @@ export function FeedList({ items: initialItems }: FeedListProps) {
         const seen = new Set(existing.map((i) => i.paper.id));
         const merged = [...existing, ...res.items.filter((i) => !seen.has(i.paper.id))];
         if (typeof window !== "undefined") {
-          try {
-            const payload: StreamFeedResponse = {
-              items: merged,
-              next_cursor: res.next_cursor,
-              total: res.total,
-            };
-            window.sessionStorage.setItem(streamCacheKey, JSON.stringify(payload));
-          } catch {
-            // ignore storage quota errors
-          }
+          writeStreamSessionCache(window.sessionStorage, streamCacheKey, {
+            items: merged,
+            next_cursor: res.next_cursor,
+            total: res.total,
+          });
         }
         return {
           key: streamCacheKey,
