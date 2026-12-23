@@ -1,8 +1,5 @@
 import os
 
-# apps/api/.env may hold a real SENTRY_DSN; an empty env var wins over .env, so tests never report.
-os.environ["SENTRY_DSN"] = ""
-
 from collections.abc import AsyncGenerator
 
 import pytest

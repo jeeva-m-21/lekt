@@ -69,8 +69,13 @@ class Settings(BaseSettings):
     admission_reranker_enabled: bool = True
     openalex_api_key: str | None = None
 
-    # Sentry error/performance monitoring (app/observability.py). Unset → off (tests, CI).
-    sentry_dsn: str | None = None
+    # Prometheus / Grafana Cloud scrape token for GET /metrics (app/metrics.py). Unset → 404.
+    metrics_token: str | None = None
+    # Direct Grafana Cloud OTLP/HTTP push (uses the exact OTEL_* env vars Grafana Cloud generates).
+    otel_service_name: str = "lekt-api"
+    otel_exporter_otlp_endpoint: str | None = None
+    otel_exporter_otlp_headers: str | None = None
+    otel_metrics_export_interval_seconds: int = 60
 
     # Upstash Redis (REST): shared cache + rate limits. Unset → both are skipped (local dev, tests, CI).
     upstash_redis_rest_url: str | None = None

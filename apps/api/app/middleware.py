@@ -8,6 +8,7 @@ from fastapi import HTTPException, Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import settings
+from app.metrics import metrics_store
 from app.services.upstash import get_redis
 
 WINDOW_SECONDS = 60
@@ -51,6 +52,7 @@ def client_ip(request: Request) -> str:
 async def rate_limit(request: Request) -> None:
     """Block known bulk scrapers and enforce fixed-window rate limits in Redis. Fails open."""
     if is_blocked_scraper(request):
+        metrics_store.record_block("scraper_ua")
         raise HTTPException(status_code=403, detail="automated scraping is not permitted")
 
     redis = get_redis()
@@ -73,6 +75,7 @@ async def rate_limit(request: Request) -> None:
     if not result:
         return
     if int(result[0] or 0) > limit:
+        metrics_store.record_block("rate_limit")
         raise HTTPException(
             status_code=429,
             detail="rate limit exceeded",
@@ -96,11 +99,20 @@ class ServerTimingMiddleware:
             await self.app(scope, receive, send)
             return
         started = time.perf_counter()
+        method = str(scope.get("method") or "GET")
+        path = str(scope.get("path") or "/")
 
         async def send_with_timing(message: Message) -> None:
             if message["type"] == "http.response.start":
                 ms = (time.perf_counter() - started) * 1000
-                headers = [*message.get("headers", []), (b"server-timing", f"app;dur={ms:.1f}".encode())]
+                status = int(message.get("status") or 0)
+                raw_headers = list(message.get("headers", []))
+                metrics_store.record_request(method, path, status, ms)
+                for k, v in raw_headers:
+                    if k.lower() == b"x-cache":
+                        metrics_store.record_cache(v.decode("latin-1", errors="ignore"))
+                        break
+                headers = [*raw_headers, (b"server-timing", f"app;dur={ms:.1f}".encode())]
                 message = {**message, "headers": headers}
             await send(message)
 
