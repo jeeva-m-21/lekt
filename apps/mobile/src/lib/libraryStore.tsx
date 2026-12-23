@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import type { FeedItem, InteractionType } from "@lekt/shared";
+import { loadSession } from "./auth";
 import { DEFAULT_API_URL } from "./feedData";
 import { kvGet, kvSet } from "./kv";
 import {
@@ -131,6 +132,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     if (flushing.current) return;
     flushing.current = true;
     try {
+      await loadSession();
       const res = await flushOutbox(DEFAULT_API_URL);
       setOutboxCount(res.remaining);
     } finally {

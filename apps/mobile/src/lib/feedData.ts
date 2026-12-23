@@ -122,11 +122,13 @@ interface CachedFeed extends FeedPage {
 
 export async function loadCachedFeed(key: string): Promise<CachedFeed | null> {
   const cached = await kvGet<CachedFeed | null>(`feed:${key}`, null);
-  if (!cached || !Array.isArray(cached.items)) return null;
+  if (!cached || !Array.isArray(cached.items) || cached.items.length === 0) return null;
   return { ...cached, items: cached.items.map(normalizeItem) };
 }
 
 export async function saveCachedFeed(key: string, page: FeedPage): Promise<void> {
+  // Never persist an empty snapshot, so a transient 0-card response never sticks on launch.
+  if (!Array.isArray(page.items) || page.items.length === 0) return;
   // only the first ~30 cards: enough for an instant first screen, small on disk
   await kvSet<CachedFeed>(`feed:${key}`, {
     items: page.items.slice(0, 30),

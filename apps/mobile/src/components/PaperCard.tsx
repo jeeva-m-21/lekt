@@ -62,6 +62,16 @@ function PaperCardImpl({
   const playing = isThisAudio && audio.isPlaying;
   const audioLoading = isThisAudio && audio.isLoading;
   const metric = card.hook.highlight_metric ?? card.impact_badge;
+  const isSummary = card.verification_status === "summary";
+  const availableLayers = LAYERS.filter((l) => card[l.key].bullets.length > 0);
+  const activeLayer = availableLayers.some((l) => l.key === layer)
+    ? layer
+    : (availableLayers[0]?.key ?? "problem");
+  const upvoteLabel = paper.sources.includes("hackernews")
+    ? `${paper.upvotes} points on Hacker News`
+    : paper.sources.includes("huggingface")
+      ? `${paper.upvotes} upvotes on Hugging Face`
+      : `${paper.upvotes} community upvotes`;
   const open = () => router.push(`/paper/${paper.id}`);
   // URL, not boolean: FlashList recycles this component for other papers
   const [failedFigure, setFailedFigure] = useState<string | null>(null);
@@ -79,9 +89,10 @@ function PaperCardImpl({
           {authors}
           {"  ·  "}
           {formatAge(paper.published_at)}
+          {isSummary ? "  ·  Abstract only" : ""}
         </Text>
         {paper.upvotes > 0 ? (
-          <View style={styles.trend} accessibilityLabel={`${paper.upvotes} community upvotes`}>
+          <View style={styles.trend} accessibilityLabel={upvoteLabel}>
             <TrendingUp size={12} color={colors.accentSignal} />
             <Text style={[styles.trendText, { color: colors.accentSignal }]}>{paper.upvotes}</Text>
           </View>
@@ -120,11 +131,11 @@ function PaperCardImpl({
         ) : null}
       </Pressable>
 
-      {expanded ? (
+      {expanded && availableLayers.length > 0 ? (
         <View style={[styles.breakdown, { borderTopColor: colors.borderSubtle }]}>
           <View style={[styles.segment, { backgroundColor: colors.bgElevated }]}>
-            {LAYERS.map((l) => {
-              const active = l.key === layer;
+            {availableLayers.map((l) => {
+              const active = l.key === activeLayer;
               return (
                 <Pressable
                   key={l.key}
@@ -145,15 +156,15 @@ function PaperCardImpl({
               );
             })}
           </View>
-          {card[layer].bullets.slice(0, 3).map((b, i) => (
-            <Text key={`${layer}-${i}`} style={[styles.bullet, { color: colors.textSecondary }]}>
+          {card[activeLayer].bullets.slice(0, 3).map((b, i) => (
+            <Text key={`${activeLayer}-${i}`} style={[styles.bullet, { color: colors.textSecondary }]}>
               <Text style={{ color: colors.textPrimary, fontFamily: FONTS.bodySemi }}>
                 {formatInlineMath(b.lead)}{" "}
               </Text>
               {formatInlineMath(b.text)}
             </Text>
           ))}
-          {layer === "results" && card.results.metrics.length > 0 ? (
+          {activeLayer === "results" && card.results.metrics.length > 0 ? (
             <View style={styles.metricsRow}>
               {card.results.metrics.slice(0, 4).map((m, i) => (
                 <View
@@ -185,18 +196,20 @@ function PaperCardImpl({
             {paper.read_time_minutes ? `Read · ${paper.read_time_minutes}m` : "Read"}
           </Text>
         </Pressable>
-        <Pressable
-          onPress={() => setExpanded((v) => !v)}
-          style={[styles.pill, expanded && { backgroundColor: colors.bgElevated }]}
-          accessibilityState={{ expanded }}
-        >
-          <Text style={[styles.pillText, { color: colors.textSecondary }]}>Breakdown</Text>
-          <ChevronDown
-            size={14}
-            color={colors.textSecondary}
-            style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}
-          />
-        </Pressable>
+        {availableLayers.length > 0 ? (
+          <Pressable
+            onPress={() => setExpanded((v) => !v)}
+            style={[styles.pill, expanded && { backgroundColor: colors.bgElevated }]}
+            accessibilityState={{ expanded }}
+          >
+            <Text style={[styles.pillText, { color: colors.textSecondary }]}>Breakdown</Text>
+            <ChevronDown
+              size={14}
+              color={colors.textSecondary}
+              style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}
+            />
+          </Pressable>
+        ) : null}
         <Pressable
           onPress={() => void audio.togglePlay(paper.id, card.audio_url, card.audio_duration_sec, paper.title)}
           style={[styles.pill, isThisAudio && { backgroundColor: colors.bgElevated }]}

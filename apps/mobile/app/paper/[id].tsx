@@ -385,6 +385,7 @@ function PaperReaderScreen({ paperId }: { paperId: string }) {
           {formatAge(paper.published_at)}
           {paper.read_time_minutes ? `  ·  ${paper.read_time_minutes} min read` : ""}
           {paper.citation_count > 0 ? `  ·  ${paper.citation_count} citations` : ""}
+          {card.verification_status === "summary" ? "  ·  Abstract only" : ""}
         </Text>
 
         <Text style={[styles.title, { color: colors.textPrimary }]}>{paper.title}</Text>
@@ -405,7 +406,11 @@ function PaperReaderScreen({ paperId }: { paperId: string }) {
           <View style={[styles.trendRow]}>
             <TrendingUp size={13} color={colors.accentSignal} />
             <Text style={[styles.trendText, { color: colors.accentSignal }]}>
-              {paper.upvotes} upvotes on Hugging Face Daily Papers
+              {paper.sources.includes("hackernews")
+                ? `${paper.upvotes} points on Hacker News`
+                : paper.sources.includes("huggingface")
+                  ? `${paper.upvotes} upvotes on Hugging Face Daily Papers`
+                  : `${paper.upvotes} community upvotes`}
             </Text>
           </View>
         ) : null}
@@ -491,7 +496,15 @@ function PaperReaderScreen({ paperId }: { paperId: string }) {
 
         {/* Document */}
         {doc ? (
-          doc.sections.map((sec) => (
+          doc.sections
+            .filter(
+              (sec) =>
+                sec.compactLead ||
+                sec.compactBullets.length > 0 ||
+                sec.compactFigures.length > 0 ||
+                sec.blocks.length > 0
+            )
+            .map((sec) => (
             <View key={sec.id} style={styles.section}>
               <Text style={[styles.sectionNo, { color: colors.textMuted }]}>
                 {sec.number ? `§ ${sec.number}` : "§"}
@@ -553,7 +566,9 @@ function PaperReaderScreen({ paperId }: { paperId: string }) {
               ["Results", card.results],
               ["Caveats", card.limitations],
             ] as const
-          ).map(([label, layer]) => (
+          )
+            .filter(([, layer]) => layer.bullets.length > 0)
+            .map(([label, layer]) => (
             <View key={label} style={styles.section}>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{label}</Text>
               {layer.bullets.map((b, i) => (

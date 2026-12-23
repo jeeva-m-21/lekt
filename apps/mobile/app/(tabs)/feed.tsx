@@ -18,6 +18,7 @@ import { LektLogo } from "../../src/components/LektLogo";
 import { PaperCard } from "../../src/components/PaperCard";
 import { SaveSheet } from "../../src/components/SaveSheet";
 import { FeedSkeleton } from "../../src/components/Skeleton";
+import { useSession } from "../../src/lib/auth";
 import {
   fetchFeedPage,
   fetchMobileStreams,
@@ -46,6 +47,7 @@ function todayLabel(): string {
 export default function FeedScreen() {
   const { mode: themeMode, colors, toggleTheme } = useLektTheme();
   const library = useLibrary();
+  const { loaded: sessionLoaded } = useSession();
 
   const [sort, setSort] = useState<StreamSort>("relevance");
   const [streamId, setStreamId] = useState("all");
@@ -89,10 +91,13 @@ export default function FeedScreen() {
       if (Array.isArray(p.sources)) setSelectedSources(p.sources);
       setPrefsLoaded(true);
     });
+  }, []);
+  useEffect(() => {
+    if (!sessionLoaded) return;
     void fetchMobileStreams().then((remote) => {
       if (remote) setStreams(remote);
     });
-  }, []);
+  }, [sessionLoaded]);
   useEffect(() => {
     if (prefsLoaded) {
       void kvSet("feed.prefs", { sort, streamId, sources: selectedSources });
@@ -169,8 +174,8 @@ export default function FeedScreen() {
   );
 
   useEffect(() => {
-    if (prefsLoaded) void load();
-  }, [load, prefsLoaded]);
+    if (prefsLoaded && sessionLoaded) void load();
+  }, [load, prefsLoaded, sessionLoaded]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore || status !== "live") return;
