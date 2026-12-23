@@ -1,6 +1,6 @@
 # HANDOFF — state of work
 
-**Last updated:** 2026-12-19 (Android v0.6.0 PKCE + guest-token + UI parity fixes ready locally, not pushed). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
+**Last updated:** 2026-12-23 (Android `v0.6.0` released; Sentry removed; Grafana Cloud OTLP/HTTP metrics push + `/metrics` + dashboard JSON pushed). **Read [`AGENTS.md`](AGENTS.md) first**: its §1 rules apply to every session.
 
 This file is the only place for in-flight state. Keep it short and current, and rewrite it at the end of every session using the template at the bottom:
 - move finished items into "Recently shipped", with evidence;
@@ -14,7 +14,7 @@ This file is the only place for in-flight state. Keep it short and current, and 
 | `master` | `5042cab` + web/API bug-fix commits (`streamCache`, empty-section hiding, `section_extractor` URL/figure fixes). |
 | Prod DB | New Supabase DB (`aws-1-us-east-2.pooler.supabase.com`), `24` cards checked (`0` unfit) after run `50478091842` (`5/5` HTML upgrades grounded, `grounding=1.0`, `99.4%` claim faithfulness `308/310`, `Cache generation: 5`). |
 | Tests | API 234 passed / 6 skipped, web 7/7 (`node --test apps/web/tests/*.test.mjs`), mobile 36/36, web + mobile + shared typechecks clean, `VERCEL=1 next build` green. |
-| Android | **`v0.6.0` (`versionCode: 9`) ready locally** — PKCE sign-in, guest tokens, empty-section/tab hiding, source-aware upvotes, no empty cache stickiness. Needs push + `android-apk.yml` dispatch. |
+| Android | **`v0.6.0` (`versionCode: 9`) published** on GitHub Releases (`android-apk.yml` run `513511...`, `9m56s`). |
 
 ## Recently shipped (2026-12-19, reader & cache fixes)
 
@@ -50,9 +50,8 @@ Source: the owner's `lekt-review-fixes.patch` (applied as-is: collection takeove
 
 ## Open: needs the owner
 
-- [ ] **Android v0.6.0 release (R1):** push the mobile changes + `app.json` bump (`0.6.0` / `versionCode: 9`) and run `gh workflow run android-apk.yml --ref master -f release_tag=v0.6.0` (~12–20 min).
-- [ ] **Verify regenerated HN cards:** confirm `2612.26424`, `2612.28743`, `2612.23815` moved to `verified`/`repaired` with `full_document` after the dispatched `daily-ingest.yml` run.
-- [ ] Earlier items still open: Sentry/Vercel analytics env, pause old Tokyo project, rotate credentials.
+- [ ] **Rotate Grafana Cloud OTLP token** (pasted in chat during setup) and confirm dashboard panels in Grafana Cloud after Render deploys.
+- [ ] Earlier items still open: pause old Tokyo project, rotate other credentials if needed, optional weekly `pg_dump` backup to R2.
 
 ## Next steps (in priority order)
 
