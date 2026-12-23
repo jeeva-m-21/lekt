@@ -8,6 +8,7 @@ from __future__ import annotations
 import httpx
 
 from app.config import settings
+from app.metrics import metrics_store
 
 
 class LLMNotConfigured(RuntimeError):
@@ -44,7 +45,14 @@ async def chat_completion(
             json=body,
         )
         resp.raise_for_status()
-        choice = (resp.json().get("choices") or [{}])[0]
+        data = resp.json()
+        usage = data.get("usage") or {}
+        metrics_store.record_llm_tokens(
+            settings.llm_model,
+            int(usage.get("prompt_tokens") or 0),
+            int(usage.get("completion_tokens") or 0),
+        )
+        choice = (data.get("choices") or [{}])[0]
     finally:
         if own:
             await http.aclose()

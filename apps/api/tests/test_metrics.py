@@ -19,6 +19,7 @@ def test_metrics_requires_matching_bearer_token(monkeypatch) -> None:
 
     assert client.get("/metrics").status_code == 401
     assert client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/health").status_code == 200
 
     ok = client.get("/metrics", headers={"Authorization": "Bearer test-metrics-secret"})
     assert ok.status_code == 200
@@ -80,6 +81,8 @@ async def test_otlp_push_builds_valid_payload_and_fails_soft() -> None:
     store.record_cache("HIT")
     store.record_block("scraper_ua")
     store.record_db_error()
+    store.record_response_bytes("/v1/papers/1234", 4096, "MISS")
+    store.record_llm_tokens("muse-ember-1.1", 1200, 450)
 
     captured: dict = {}
 
@@ -109,7 +112,14 @@ async def test_otlp_push_builds_valid_payload_and_fails_soft() -> None:
         "lekt_cache_requests_total",
         "lekt_blocked_requests_total",
         "lekt_db_errors_total",
+        "lekt_response_bytes_total",
+        "lekt_llm_tokens_total",
     } <= metric_names
+
+    prom = store.render_prometheus()
+    assert 'lekt_response_bytes_total{route="/v1/papers/:id",cache="miss"} 4096' in prom
+    assert 'lekt_llm_tokens_total{model="muse-ember-1.1",type="prompt"} 1200' in prom
+    assert 'lekt_llm_tokens_total{model="muse-ember-1.1",type="completion"} 450' in prom
 
     # Non-cumulative delta buckets: 12ms in (10,25], 120ms in (100,250]
     hist = next(

@@ -66,6 +66,8 @@ class MetricsStore:
             self._duration_count: dict[tuple[str, str], int] = defaultdict(int)
             self._cache: dict[str, int] = defaultdict(int)
             self._blocked: dict[str, int] = defaultdict(int)
+            self._response_bytes: dict[tuple[str, str], int] = defaultdict(int)
+            self._llm_tokens: dict[tuple[str, str], int] = defaultdict(int)
             self._db_errors = 0
 
     def record_request(self, method: str, path: str, status_code: int, duration_ms: float) -> None:
@@ -101,6 +103,25 @@ class MetricsStore:
     def record_db_error(self) -> None:
         with self._lock:
             self._db_errors += 1
+
+    def record_response_bytes(self, path: str, num_bytes: int, cache_outcome: str = "none") -> None:
+        route = normalize_route(path)
+        if route == "/metrics" or num_bytes <= 0:
+            return
+        outcome = cache_outcome.strip().lower()
+        if outcome not in ("hit", "miss"):
+            outcome = "none"
+        with self._lock:
+            self._response_bytes[(route, outcome)] += int(num_bytes)
+
+    def record_llm_tokens(self, model: str, prompt_tokens: int, completion_tokens: int) -> None:
+        if prompt_tokens <= 0 and completion_tokens <= 0:
+            return
+        with self._lock:
+            if prompt_tokens > 0:
+                self._llm_tokens[(model, "prompt")] += int(prompt_tokens)
+            if completion_tokens > 0:
+                self._llm_tokens[(model, "completion")] += int(completion_tokens)
 
     def render_prometheus(self) -> str:
         lines: list[str] = []
@@ -143,6 +164,22 @@ class MetricsStore:
             lines.append("# HELP lekt_db_errors_total Database errors handled by the API.")
             lines.append("# TYPE lekt_db_errors_total counter")
             lines.append(f"lekt_db_errors_total {self._db_errors}")
+
+            lines.append("# HELP lekt_response_bytes_total HTTP response payload bytes (API egress).")
+            lines.append("# TYPE lekt_response_bytes_total counter")
+            for (route, outcome), total_b in sorted(self._response_bytes.items()):
+                lines.append(
+                    f'lekt_response_bytes_total{{route="{_escape_label(route)}",'
+                    f'cache="{_escape_label(outcome)}"}} {total_b}'
+                )
+
+            lines.append("# HELP lekt_llm_tokens_total LLM tokens consumed by model and type.")
+            lines.append("# TYPE lekt_llm_tokens_total counter")
+            for (model, tok_type), total_t in sorted(self._llm_tokens.items()):
+                lines.append(
+                    f'lekt_llm_tokens_total{{model="{_escape_label(model)}",'
+                    f'type="{_escape_label(tok_type)}"}} {total_t}'
+                )
 
         return "\n".join(lines) + "\n"
 
@@ -218,7 +255,6 @@ class MetricsStore:
                     {
                         "name": "lekt_http_request_duration_ms",
                         "description": "HTTP request duration in milliseconds.",
-                        "unit": "ms",
                         "histogram": {
                             "aggregationTemporality": 2,  # CUMULATIVE
                             "dataPoints": h_points,
@@ -264,6 +300,38 @@ class MetricsStore:
                     [{"startTimeUnixNano": start_ns, "timeUnixNano": now_ns, "asInt": str(self._db_errors)}],
                 )
             )
+            if self._response_bytes:
+                metrics.append(
+                    _sum_metric(
+                        "lekt_response_bytes_total",
+                        "HTTP response payload bytes (API egress).",
+                        [
+                            {
+                                "startTimeUnixNano": start_ns,
+                                "timeUnixNano": now_ns,
+                                "asInt": str(total_b),
+                                "attributes": [_attr("route", route), _attr("cache", outcome)],
+                            }
+                            for (route, outcome), total_b in sorted(self._response_bytes.items())
+                        ],
+                    )
+                )
+            if self._llm_tokens:
+                metrics.append(
+                    _sum_metric(
+                        "lekt_llm_tokens_total",
+                        "LLM tokens consumed by model and type.",
+                        [
+                            {
+                                "startTimeUnixNano": start_ns,
+                                "timeUnixNano": now_ns,
+                                "asInt": str(total_t),
+                                "attributes": [_attr("model", model), _attr("type", tok_type)],
+                            }
+                            for (model, tok_type), total_t in sorted(self._llm_tokens.items())
+                        ],
+                    )
+                )
 
         resource_attrs = [_attr("service.name", service_name)]
         env = "production" if os.environ.get("RENDER") else "development"

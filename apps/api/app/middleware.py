@@ -101,8 +101,11 @@ class ServerTimingMiddleware:
         started = time.perf_counter()
         method = str(scope.get("method") or "GET")
         path = str(scope.get("path") or "/")
+        cache_outcome = "none"
+        body_bytes = 0
 
         async def send_with_timing(message: Message) -> None:
+            nonlocal cache_outcome, body_bytes
             if message["type"] == "http.response.start":
                 ms = (time.perf_counter() - started) * 1000
                 status = int(message.get("status") or 0)
@@ -110,10 +113,15 @@ class ServerTimingMiddleware:
                 metrics_store.record_request(method, path, status, ms)
                 for k, v in raw_headers:
                     if k.lower() == b"x-cache":
-                        metrics_store.record_cache(v.decode("latin-1", errors="ignore"))
+                        cache_outcome = v.decode("latin-1", errors="ignore")
+                        metrics_store.record_cache(cache_outcome)
                         break
                 headers = [*raw_headers, (b"server-timing", f"app;dur={ms:.1f}".encode())]
                 message = {**message, "headers": headers}
+            elif message["type"] == "http.response.body":
+                body_bytes += len(message.get("body") or b"")
+                if not message.get("more_body", False):
+                    metrics_store.record_response_bytes(path, body_bytes, cache_outcome)
             await send(message)
 
         await self.app(scope, receive, send_with_timing)

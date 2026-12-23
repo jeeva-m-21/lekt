@@ -141,6 +141,32 @@
           "legendFormat": "db_errors"
         }
       ]
+    },
+    {
+      "id": 9,
+      "title": "API Response Egress (bytes/s, by cache outcome)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "fieldConfig": { "defaults": { "unit": "Bps" } },
+      "targets": [
+        {
+          "expr": "sum(rate(lekt_response_bytes_total[5m])) by (cache)",
+          "legendFormat": "cache={{cache}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "LLM Token Usage (prompt vs completion)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "expr": "sum(increase(lekt_llm_tokens_total[24h])) by (model, type)",
+          "legendFormat": "{{model}} ({{type}})"
+        }
+      ]
     }
   ]
 }
