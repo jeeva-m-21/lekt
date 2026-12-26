@@ -196,6 +196,7 @@ export function glossarySegments(
   const aliasToTerm = new Map<string, GlossaryTerm>();
   for (const t of pending) for (const a of aliases(t.term)) aliasToTerm.set(a.toLowerCase(), t);
   const sorted = [...aliasToTerm.keys()].sort((a, b) => b.length - a.length);
+  if (sorted.length === 0) return [{ text }];
   const re = new RegExp(`\\b(${sorted.map(escapeRe).join("|")})\\b`, "gi");
 
   const segs: TextSegment[] = [];

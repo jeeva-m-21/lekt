@@ -35,8 +35,12 @@ export function SaveSheet({
   const [selectedIds, setSelectedIds] = useState<string[]>(initialCollectionIds);
   const [newName, setNewName] = useState("");
 
+  const wasVisibleRef = React.useRef(false);
+
   useEffect(() => {
-    if (visible) {
+    const justOpened = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (justOpened) {
       setSelectedIds(initialCollectionIds);
       setNewName("");
     }

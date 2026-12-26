@@ -138,6 +138,9 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         soundRef.current = sound;
         setIsPlaying(true);
       } catch {
+        activeIdRef.current = null;
+        setActivePaperId(null);
+        setActiveTitle(null);
         setIsPlaying(false);
       } finally {
         setIsLoading(false);

@@ -139,7 +139,11 @@ export default function FeedScreen() {
       let shown: FeedItem[] = [];
       if (!opts.force) {
         const cached = params.q ? null : await loadCachedFeed(key);
-        if (id !== requestId.current) return clearTimeout(slowTimer);
+        if (id !== requestId.current) {
+          clearTimeout(slowTimer);
+          clearTimeout(skeletonTimer);
+          return;
+        }
         shown = cached?.items ?? [];
         if (shown.length) clearTimeout(skeletonTimer);
         setItems(shown);
@@ -190,7 +194,9 @@ export default function FeedScreen() {
       setNextCursor(page.nextCursor);
       library.seedFromFeed(page.items);
     }
-    setLoadingMore(false);
+    if (id === requestId.current) {
+      setLoadingMore(false);
+    }
   }, [nextCursor, loadingMore, status, params, library.seedFromFeed]);
 
   const onRefresh = useCallback(async () => {

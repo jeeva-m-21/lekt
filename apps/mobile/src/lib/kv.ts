@@ -36,6 +36,7 @@ async function getDb(): Promise<KvDb | null> {
         );
         return db;
       } catch {
+        dbPromise = null;
         return null;
       }
     })();

@@ -133,6 +133,7 @@ export async function saveCachedFeed(key: string, page: FeedPage): Promise<void>
   await kvSet<CachedFeed>(`feed:${key}`, {
     items: page.items.slice(0, 30),
     nextCursor: page.nextCursor,
+    total: page.total,
     savedAt: Date.now(),
   });
 }
@@ -144,7 +145,11 @@ const inflight = new Map<string, Promise<FeedItem | null>>();
 const PAPER_CACHE_MAX = 24;
 
 export function peekPaper(paperId: string): FeedItem | null {
-  return paperCache.get(paperId) ?? null;
+  const hit = paperCache.get(paperId);
+  if (!hit) return null;
+  paperCache.delete(paperId);
+  paperCache.set(paperId, hit);
+  return hit;
 }
 
 export function fetchMobilePaperById(

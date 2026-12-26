@@ -111,10 +111,16 @@ export function loadSession(): Promise<void> {
     sessionToken = user && !isExpired(user) && !isGuestToken(storedSession!) ? storedSession : null;
 
     const guestClaims = storedGuest ? decodeSessionClaims(storedGuest) : null;
-    guestToken = guestClaims && !isExpired(guestClaims) ? storedGuest : null;
+    guestToken =
+      guestClaims && !isExpired(guestClaims) && isGuestToken(storedGuest!)
+        ? storedGuest
+        : null;
 
     syncActiveToken();
-    if (!sessionToken && !guestToken) {
+    if (sessionToken && guestToken) {
+      // Retry a guest merge that may have failed offline during sign-in.
+      void mergeGuestIntoAccount(sessionToken, guestToken);
+    } else if (!sessionToken && !guestToken) {
       await mintGuestToken();
     }
     loaded = true;
@@ -219,34 +225,39 @@ export async function signInWithGoogle(): Promise<SignInResult> {
   return completeSignIn(result.url);
 }
 
+let inflightComplete: Promise<SignInResult> | null = null;
+
 export async function completeSignIn(url: string): Promise<SignInResult> {
-  const parsed = parseAuthRedirect(url);
-  if (!parsed) return { ok: false, error: "unexpected_redirect" };
+  if (inflightComplete) return inflightComplete;
+  inflightComplete = (async (): Promise<SignInResult> => {
+    const parsed = parseAuthRedirect(url);
+    if (!parsed) return { ok: false, error: "unexpected_redirect" };
 
-  const pending = await kvGet<PendingPkce | null>(PENDING_PKCE_KEY, null);
-  await kvSet<PendingPkce | null>(PENDING_PKCE_KEY, null);
+    const pending = await kvGet<PendingPkce | null>(PENDING_PKCE_KEY, null);
+    await kvSet<PendingPkce | null>(PENDING_PKCE_KEY, null);
 
-  if (pending?.state && parsed.state && parsed.state !== pending.state) {
-    return { ok: false, error: "state_mismatch" };
-  }
-  if ("error" in parsed) return { ok: false, error: parsed.error };
+    if (!pending?.state || !parsed.state || parsed.state !== pending.state) {
+      return { ok: false, error: "state_mismatch" };
+    }
+    if ("error" in parsed) return { ok: false, error: parsed.error };
 
-  let nextToken: string | null = null;
-  if ("code" in parsed) {
-    if (!pending?.verifier) return { ok: false, error: "missing_pkce_verifier" };
-    nextToken = await exchangeAppCode(parsed.code, pending.verifier);
+    // Mobile only accepts RFC 7636 PKCE code exchange (never legacy #token= redirects).
+    if (!("code" in parsed)) return { ok: false, error: "unexpected_redirect" };
+    if (!pending.verifier) return { ok: false, error: "missing_pkce_verifier" };
+    const nextToken = await exchangeAppCode(parsed.code, pending.verifier);
     if (!nextToken) return { ok: false, error: "code_exchange_failed" };
-  } else {
-    nextToken = parsed.token;
-  }
 
-  const oldGuest = guestToken;
-  if (!(await setSession(nextToken))) return { ok: false, error: "invalid_token" };
-  if (oldGuest) {
-    await mergeGuestIntoAccount(nextToken, oldGuest);
-  }
-  const user = getSessionUser();
-  return user ? { ok: true, user } : { ok: false, error: "invalid_token" };
+    const oldGuest = guestToken;
+    if (!(await setSession(nextToken))) return { ok: false, error: "invalid_token" };
+    if (oldGuest) {
+      await mergeGuestIntoAccount(nextToken, oldGuest);
+    }
+    const user = getSessionUser();
+    return user ? { ok: true, user } : { ok: false, error: "invalid_token" };
+  })().finally(() => {
+    inflightComplete = null;
+  });
+  return inflightComplete;
 }
 
 export function signOut(): Promise<boolean> {

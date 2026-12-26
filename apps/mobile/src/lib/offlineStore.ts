@@ -86,10 +86,13 @@ async function getDatabase(): Promise<SQLiteDatabaseLike | null> {
           dwell_ms INTEGER,
           client_ts TEXT NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS ix_bookmarked_cards_cached_at ON bookmarked_cards (cached_at DESC);
+        CREATE INDEX IF NOT EXISTS ix_interaction_outbox_client_ts ON interaction_outbox (client_ts ASC);
       `);
       dbInstance = db;
       return db;
     } catch {
+      initPromise = null;
       return null;
     }
   })();
@@ -147,7 +150,14 @@ async function prefetchFullPaperAndAudio(item: FeedItem): Promise<void> {
         item.card.audio_url,
         DEFAULT_API_URL
       );
-      await FileSystem.downloadAsync(remoteUrl, targetUri);
+      const res = await FileSystem.downloadAsync(remoteUrl, targetUri);
+      const status = (res as { status?: number } | undefined)?.status;
+      if (typeof status === "number" && (status < 200 || status >= 300)) {
+        await (FileSystem as { deleteAsync?: (u: string, o?: { idempotent?: boolean }) => Promise<void> }).deleteAsync?.(
+          targetUri,
+          { idempotent: true },
+        );
+      }
     }
   } catch {
     // Best-effort background offline prefetch
@@ -287,9 +297,9 @@ export async function flushOutbox(
   const left = queued.length - events.length;
 
   const baseUrl = apiUrl.replace(/\/$/, "");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(`${baseUrl}/v1/interactions/batch`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders() },
@@ -299,7 +309,6 @@ export async function flushOutbox(
         events,
       }),
     });
-    clearTimeout(timeout);
 
     if (res.status === 401) reportUnauthorized();
     if (!res.ok) {
@@ -309,14 +318,20 @@ export async function flushOutbox(
     const db = await getDatabase();
     for (const ev of events) {
       memoryOutbox.delete(ev.id);
-      if (db) {
-        await db.runAsync(`DELETE FROM interaction_outbox WHERE id = ?`, ev.id);
-      }
+    }
+    if (db && events.length > 0) {
+      const placeholders = events.map(() => "?").join(", ");
+      await db.runAsync(
+        `DELETE FROM interaction_outbox WHERE id IN (${placeholders})`,
+        ...events.map((ev) => ev.id),
+      );
     }
 
     return { flushed: events.length, remaining: left };
   } catch {
     // Offline or unreachable: keep events safely queued in outbox
     return { flushed: 0, remaining: queued.length };
+  } finally {
+    clearTimeout(timeout);
   }
 }
