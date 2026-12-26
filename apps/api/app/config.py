@@ -38,7 +38,7 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000",
         "https://lekt.jeeva.website",
     ]
-    cors_origin_regex: str | None = r"^https://(.*\.vercel\.app|lekt\.jeeva\.website)$"
+    cors_origin_regex: str | None = r"^https://(lekt(-[a-z0-9-]+)?\.vercel\.app|lekt\.jeeva\.website)$"
     mock_cards_path: Path = (
         _REPO_ROOT
         / "packages"

@@ -46,9 +46,11 @@ async def rerank_scores(
             resp.raise_for_status()
             body = resp.json()
             for item in body.get("data") or body.get("results") or []:
-                scores[start + int(item["index"])] = float(item["relevance_score"])
+                idx = start + int(item["index"])
+                if 0 <= idx < len(scores):
+                    scores[idx] = float(item["relevance_score"])
         return scores
-    except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
         logger.warning("reranker unavailable (%s); falling back to category interest", type(exc).__name__)
         return None
     finally:

@@ -401,7 +401,10 @@ async def generate_paper_card(
             card = await _call_llm_client(
                 llm_client, paper_id, title, working_sections, figures
             )
-        except Exception:
+        except Exception as exc:
+            import logging
+
+            logging.getLogger(__name__).warning("LLM card generation failed for %s: %s", paper_id, exc)
             card = None
         if card is not None and card_quality_issues(card.model_dump()):
             card = None  # an LLM card that isn't a card (echoed front matter, fragments) is worse than a summary

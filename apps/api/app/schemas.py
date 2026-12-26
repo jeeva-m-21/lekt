@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, HttpUrl, model_validator
+from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 
 
 class CitationSpan(BaseModel):
@@ -147,7 +147,7 @@ class InteractionEvent(BaseModel):
     paper_id: UUID
     feed_query_id: UUID | None = None
     interaction_type: InteractionType
-    dwell_ms: int | None = Field(default=None, ge=0)
+    dwell_ms: int | None = Field(default=None, ge=0, le=2_147_483_647)
     detail: str | None = Field(default=None, max_length=64)
     client_ts: datetime
 
@@ -196,6 +196,14 @@ class CollectionCreate(BaseModel):
     id: UUID | None = None
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_and_require_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Collection name cannot be empty")
+        return stripped
 
 
 class CollectionItemUpsert(BaseModel):

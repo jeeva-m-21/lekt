@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -103,12 +103,19 @@ def _create_in_memory(
     user_id: UUID = DEFAULT_DEV_USER_ID,
 ) -> CollectionOut:
     col_id = payload.id or uuid4()
+    norm_name = payload.name.strip().lower()
     if col_id in _memory_collections and _memory_collections[col_id].user_id != user_id:
         # The id belongs to another user: never overwrite (or reveal) their collection.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Collection id is already in use",
         )
+    for existing_id, rec in _memory_collections.items():
+        if rec.user_id == user_id and existing_id != col_id and rec.collection.name.strip().lower() == norm_name:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A collection with this name already exists",
+            )
     if col_id in _memory_collections:
         existing = _memory_collections[col_id].collection
         updated = existing.model_copy(
@@ -253,6 +260,25 @@ async def create_collection(
     now = utcnow()
     try:
         await ensure_user(db, user_id)
+        norm_name = payload.name.strip().lower()
+        dup_id = (
+            await db.execute(
+                select(Collection.id)
+                .where(
+                    Collection.user_id == user_id,
+                    Collection.is_deleted.is_(False),
+                    Collection.id != col_id,
+                    func.lower(func.trim(Collection.name)) == norm_name,
+                )
+                .limit(1)
+            )
+        ).scalars().first()
+        if dup_id is not None:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A collection with this name already exists",
+            )
         stmt = (
             pg_insert(Collection)
             .values(
@@ -287,6 +313,12 @@ async def create_collection(
         await db.commit()
     except HTTPException:
         raise
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A collection with this name already exists",
+        ) from exc
     except (SQLAlchemyError, OSError):
         await db.rollback()
         if settings.db_fallback_to_mock:
@@ -325,13 +357,16 @@ async def upsert_collection_item(
     now = utcnow()
     try:
         col_check = await db.execute(
-            select(Collection.id).where(
+            select(Collection.id)
+            .where(
                 Collection.id == collection_id,
                 Collection.user_id == user_id,
                 Collection.is_deleted.is_(False),
             )
+            .with_for_update()
         )
         if col_check.scalar_one_or_none() is None:
+            await db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Collection {collection_id} not found",
@@ -421,19 +456,29 @@ async def delete_collection(
     if db is None:
         _delete_in_memory(collection_id, user_id)
     else:
-        await _owned_collection(db, collection_id, user_id)
-        now = utcnow()
-        await db.execute(
-            update(Collection)
-            .where(Collection.id == collection_id)
-            .values(is_deleted=True, updated_at=now)
-        )
-        await db.execute(
-            update(CollectionItem)
-            .where(CollectionItem.collection_id == collection_id, CollectionItem.is_deleted.is_(False))
-            .values(is_deleted=True, updated_at=now)
-        )
-        await db.commit()
+        try:
+            await _owned_collection(db, collection_id, user_id)
+            now = utcnow()
+            await db.execute(
+                update(Collection)
+                .where(Collection.id == collection_id)
+                .values(is_deleted=True, updated_at=now)
+            )
+            await db.execute(
+                update(CollectionItem)
+                .where(CollectionItem.collection_id == collection_id, CollectionItem.is_deleted.is_(False))
+                .values(is_deleted=True, updated_at=now)
+            )
+            await db.commit()
+        except HTTPException:
+            await db.rollback()
+            raise
+        except (SQLAlchemyError, OSError):
+            await db.rollback()
+            if settings.db_fallback_to_mock:
+                _delete_in_memory(collection_id, user_id)
+            else:
+                raise
     await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -452,16 +497,26 @@ async def delete_collection_item(
     if db is None:
         _delete_in_memory(collection_id, user_id, paper_id)
     else:
-        await _owned_collection(db, collection_id, user_id)
-        await db.execute(
-            update(CollectionItem)
-            .where(
-                CollectionItem.collection_id == collection_id,
-                CollectionItem.paper_id == paper_id,
-                CollectionItem.is_deleted.is_(False),
+        try:
+            await _owned_collection(db, collection_id, user_id)
+            await db.execute(
+                update(CollectionItem)
+                .where(
+                    CollectionItem.collection_id == collection_id,
+                    CollectionItem.paper_id == paper_id,
+                    CollectionItem.is_deleted.is_(False),
+                )
+                .values(is_deleted=True, updated_at=utcnow())
             )
-            .values(is_deleted=True, updated_at=utcnow())
-        )
-        await db.commit()
+            await db.commit()
+        except HTTPException:
+            await db.rollback()
+            raise
+        except (SQLAlchemyError, OSError):
+            await db.rollback()
+            if settings.db_fallback_to_mock:
+                _delete_in_memory(collection_id, user_id, paper_id)
+            else:
+                raise
     await sync_bus.publish(user_id=user_id, source_device_id=x_device_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

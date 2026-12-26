@@ -26,7 +26,7 @@ def normalize_arxiv_id(raw_id: str) -> str:
 
 
 _NEW_ID_RE = re.compile(r"^(\d{2})(\d{2})\.\d{4,5}")
-_OLD_ID_RE = re.compile(r"^[a-z\-]+(?:\.[A-Z]{2})?/(\d{2})(\d{2})\d{3}")
+_OLD_ID_RE = re.compile(r"^[a-z\-]+(?:\.[A-Z]{2})?/(\d{2})(\d{2})\d{3}", re.IGNORECASE)
 
 
 def arxiv_id_month(arxiv_id: str) -> date | None:

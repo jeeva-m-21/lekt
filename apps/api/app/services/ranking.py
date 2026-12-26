@@ -107,15 +107,13 @@ def _embedding_matrix(items: Sequence[Any]) -> tuple[np.ndarray, np.ndarray]:
     has = np.zeros(len(items), dtype=bool)
     for i, it in enumerate(items):
         emb = _get_field(it, "embedding")
-        if emb is None or len(emb) == 0:
-            continue
-        has[i] = True
-        if len(emb) != dim:
+        if emb is None or len(emb) == 0 or len(emb) != dim:
             continue
         row = np.asarray(emb, dtype=np.float64)
         norm = float(np.linalg.norm(row))
-        if norm > 1e-12:
+        if np.isfinite(norm) and norm > 1e-12:
             mat[i] = row / norm
+            has[i] = True
     return mat, has
 
 

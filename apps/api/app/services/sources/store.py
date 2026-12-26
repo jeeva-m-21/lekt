@@ -62,8 +62,14 @@ async def upsert_records(session: AsyncSession, records: list[HarvestedPaper]) -
         stmt = stmt.on_conflict_do_update(
             index_elements=[Paper.arxiv_id],
             set_={
-                "title": ex.title,
-                "abstract": ex.abstract,
+                "title": literal_column(
+                    "CASE WHEN length(btrim(excluded.title)) > length(btrim(papers.title)) "
+                    "THEN excluded.title ELSE papers.title END"
+                ),
+                "abstract": literal_column(
+                    "CASE WHEN length(btrim(excluded.abstract)) > length(btrim(papers.abstract)) "
+                    "THEN excluded.abstract ELSE papers.abstract END"
+                ),
                 # Keep the earliest date seen: a later source never makes a paper look newer.
                 "published_at": literal_column("LEAST(papers.published_at, excluded.published_at)"),
                 "oa_pdf_url": ex.oa_pdf_url,

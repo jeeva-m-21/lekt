@@ -218,10 +218,21 @@ async def ingest_interactions_batch(
 
     if accepted_events and isinstance(db, AsyncSession):
         try:
-            user = await db.get(User, user_id)
+            user = (
+                await db.execute(select(User).where(User.id == user_id).with_for_update())
+            ).scalar_one_or_none()
             paper_ids = list({ev.paper_id for ev in accepted_events})
             papers_res = await db.execute(select(Paper).where(Paper.id.in_(paper_ids)))
             papers_by_id = {p.id: p for p in papers_res.scalars().all()}
+            query_ids = list({ev.feed_query_id for ev in accepted_events if ev.feed_query_id is not None})
+            queries_by_id: dict[UUID, FeedQuery] = {}
+            if query_ids:
+                q_res = await db.execute(
+                    select(FeedQuery)
+                    .where(FeedQuery.id.in_(query_ids), FeedQuery.user_id == user_id)
+                    .with_for_update()
+                )
+                queries_by_id = {q.id: q for q in q_res.scalars().all()}
             user_vec = list(user.global_taste_vector) if user and user.global_taste_vector else None
 
             for ev in accepted_events:
@@ -240,8 +251,8 @@ async def ingest_interactions_batch(
                     dwell_ms=ev.dwell_ms,
                 )
                 if ev.feed_query_id is not None:
-                    fq = await db.get(FeedQuery, ev.feed_query_id)
-                    if fq is not None and fq.user_id == user_id:
+                    fq = queries_by_id.get(ev.feed_query_id)
+                    if fq is not None:
                         q_vec = list(fq.taste_vector) if fq.taste_vector else None
                         fq.taste_vector = update_taste_vector(
                             q_vec,

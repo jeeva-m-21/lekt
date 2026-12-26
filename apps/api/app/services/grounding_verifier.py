@@ -12,7 +12,7 @@ except ImportError:  # pragma: no cover - exercised when rapidfuzz is absent
 
 
 DEFAULT_SIMILARITY_THRESHOLD = 88.0
-_NUMERIC_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?%?")
+_NUMERIC_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s?%)?")
 _SECTION_PREFIX_RE = re.compile(r"^\d+(?:\.\d+)*\.?\s+")
 
 
@@ -93,15 +93,25 @@ def _resolve_section_text(section_ref: str, lookup: dict[str, str]) -> str | Non
     stripped = _SECTION_PREFIX_RE.sub("", key).strip()
     if stripped in lookup:
         return lookup[stripped]
+    # Bound substring matching with word/number boundaries so "sec-1" never matches "sec-10".
+    key_re = re.compile(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])")
     for candidate_key, text in lookup.items():
-        if key in candidate_key or candidate_key in key:
+        if key_re.search(candidate_key):
             return text
+        if len(candidate_key) >= 4:
+            cand_re = re.compile(rf"(?<![a-z0-9]){re.escape(candidate_key)}(?![a-z0-9])")
+            if cand_re.search(key):
+                return text
     return None
 
 
+def _norm_num(token: str) -> str:
+    return token.replace(",", "").replace(" ", "").lstrip("+")
+
+
 def extract_numeric_tokens(text: str) -> list[str]:
-    """Extract numeric tokens (integers, decimals, percentages) from text."""
-    return _NUMERIC_TOKEN_RE.findall(text)
+    """Extract numeric tokens (integers, decimals, signed values, percentages) from text."""
+    return [_norm_num(m) for m in _NUMERIC_TOKEN_RE.findall(text)]
 
 
 def _iter_card_citations(card: PaperCardContent) -> list[tuple[str, CitationSpan]]:
@@ -157,6 +167,8 @@ def verify_card(
         ("hook.text", card.hook.text),
         ("audio_script", card.audio_script),
     ]
+    for idx, metric in enumerate(card.results.metrics):
+        numeric_fields.append((f"results.metrics[{idx}]", f"{metric.value} {metric.baseline or ''}"))
     for idx, bullet in enumerate(card.results.bullets):
         numeric_fields.append((f"results.bullets[{idx}]", f"{bullet.lead} {bullet.text}"))
 

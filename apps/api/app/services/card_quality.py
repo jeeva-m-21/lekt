@@ -23,9 +23,12 @@ _AUTHOR_MARKS_RE = re.compile(
     r"|\b(university|institute|laborator(y|ies)|school of)\b",
     re.IGNORECASE,
 )
-# affiliation superscripts glued to names: "Lai1", "Zhang1,2". Case-sensitive (Capitalised name +
-# lowercase letters) so model names like MSA2, GPT4, MiniMax-M3 don't count.
+# affiliation superscripts glued to names: "Lai1", "Zhang1,2". Skip common model families so
+# comparing e.g. "Llama3 outperforms Qwen2" doesn't look like an author/affiliation block.
 _NAME_SUPERSCRIPT_RE = re.compile(r"\b[A-Z][a-z]{1,}\d(,\d)*\b")
+_MODEL_NAME_TOKEN_RE = re.compile(
+    r"^(Llama|Qwen|Gemma|Phi|Claude|Gemini|Mistral|Mixtral|DeepSeek|Falcon|Yi|Vicuna|Orca|Solar|Command|Codex|Whisper|Bloom|Opt|Palm|Bart|Roberta|Albert|Electra|Deberta|Resnet|Densenet|Vgg|Yolo|Clip|Blip|Sam|Dino)\d+$"
+)
 _OPEN_PAREN_END_RE = re.compile(r"\(\s*(fig|figure|tab|table|sec|section|eq)?\.?\s*$", re.IGNORECASE)
 
 
@@ -34,7 +37,13 @@ def _words(text: str) -> list[str]:
 
 
 def _author_block(text: str) -> bool:
-    return len(_AUTHOR_MARKS_RE.findall(text)) + len(_NAME_SUPERSCRIPT_RE.findall(text)) >= 2
+    marks = len(_AUTHOR_MARKS_RE.findall(text))
+    sups = [
+        m.group(0)
+        for m in _NAME_SUPERSCRIPT_RE.finditer(text)
+        if not _MODEL_NAME_TOKEN_RE.match(m.group(0))
+    ]
+    return marks + len(sups) >= 2
 
 
 def _bullets(card: dict[str, Any]) -> list[tuple[str, str]]:

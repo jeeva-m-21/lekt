@@ -172,6 +172,8 @@ async def stream_sync_events(
 ) -> StreamingResponse:
     """Stream real-time sync delta notifications via Server-Sent Events (SSE)."""
     _ = device_id
+    if is_shared_anonymous(user_id):
+        raise HTTPException(status_code=401, detail="Sign in to subscribe to sync events")
 
     async def _event_stream() -> AsyncIterator[str]:
         emitted = 0

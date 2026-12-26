@@ -384,13 +384,21 @@ def _layer(bullets: list[OverlayBullet]) -> dict[str, Any]:
     }
 
 
+def _trim_word_boundary(text: str, limit: int = 200) -> str:
+    clean = text.strip()
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit].rsplit(" ", 1)[0].rstrip(",;:-")
+    return cut if len(cut) >= limit // 2 else clean[:limit]
+
+
 def build_grounded_card(
     overlay: OverlayPayload, doc: ParsedPaperDocument, *, was_repaired: bool = False
 ) -> tuple[dict[str, Any], VerificationResult]:
     """Turn a validated overlay into card layers with citations and verify every claim."""
     card: dict[str, Any] = {
         "hook": {
-            "text": overlay.hook_text[:200],
+            "text": _trim_word_boundary(overlay.hook_text, 200),
             "highlight_metric": overlay.impact_badge,
             "citations": (
                 [{"section": overlay.hook_evidence.section_id, "quote": overlay.hook_evidence.quote}]

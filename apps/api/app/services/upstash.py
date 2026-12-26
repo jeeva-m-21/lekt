@@ -52,7 +52,11 @@ class UpstashRedis:
     async def pipeline(self, commands: list[list[Any]]) -> list[Any] | None:
         """Run several commands in one round trip. ``None`` if Redis is unavailable."""
         data = await self._post("/pipeline", commands)
-        if data is None:
+        if data is None or not isinstance(data, list):
+            return None
+        if any(isinstance(item, dict) and "error" in item for item in data):
+            self._down_until = time.monotonic() + BREAKER_SECONDS
+            log.warning("redis pipeline error; bypassing for %.0fs", BREAKER_SECONDS)
             return None
         return [item.get("result") for item in data]
 
@@ -72,3 +76,13 @@ def get_redis() -> UpstashRedis | None:
         if settings.upstash_redis_rest_url and settings.upstash_redis_rest_token:
             _redis = UpstashRedis(settings.upstash_redis_rest_url, settings.upstash_redis_rest_token)
     return _redis
+
+
+async def reset_redis() -> None:
+    """Close and clear the shared client (for shutdown or event-loop resets)."""
+    global _redis, _configured
+    client = _redis
+    _redis = None
+    _configured = False
+    if client is not None:
+        await client.aclose()

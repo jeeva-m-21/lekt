@@ -107,13 +107,22 @@ async def _synthesize_single_turn(text: str, voice: str) -> bytes:
 async def synthesize_dialogue_mp3(
     paper_id: str, turns: list[dict[str, str]]
 ) -> tuple[Path, int]:
-    """Synthesize all dialogue turns concurrently via edge-tts and return (path, duration_sec)."""
+    """Synthesize all dialogue turns via edge-tts (bounded concurrency) and return (path, duration_sec)."""
+    safe_id = "".join(ch for ch in paper_id if ch.isalnum() or ch in "-_")
+    if not safe_id:
+        raise ValueError("Invalid paper_id for audio cache")
     AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = AUDIO_CACHE_DIR / f"{paper_id}.mp3"
+    out_path = AUDIO_CACHE_DIR / f"{safe_id}.mp3"
 
     total_words = sum(len(t["text"].split()) for t in turns)
+    sem = asyncio.Semaphore(4)
+
+    async def _run_turn(text: str, voice: str) -> bytes:
+        async with sem:
+            return await _synthesize_single_turn(text, voice)
+
     tasks = [
-        _synthesize_single_turn(
+        _run_turn(
             t["text"],
             VOICE_HOST if t["speaker"] == "host" else VOICE_EXPERT,
         )
@@ -133,8 +142,12 @@ async def synthesize_dialogue_mp3(
         raise RuntimeError("TTS produced no audio")
     # Write to a temp file and rename: a concurrent request never serves a half-written mp3.
     tmp_path = out_path.with_suffix(f".{os.getpid()}.{id(audio)}.tmp")
-    tmp_path.write_bytes(audio)
-    os.replace(tmp_path, out_path)
+    try:
+        tmp_path.write_bytes(audio)
+        os.replace(tmp_path, out_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
     duration_sec = max(15, round((total_words / 155.0) * 60))
     return out_path, duration_sec
 

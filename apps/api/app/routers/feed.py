@@ -414,8 +414,8 @@ async def get_paper_by_id(
 
 
 # One synthesis per paper at a time: concurrent requests for the same brief wait for the first
-# instead of each running text-to-speech. Entries are dropped once the mp3 exists.
-_audio_locks: dict[UUID, asyncio.Lock] = {}
+# instead of each running text-to-speech. Track waiter counts so a lock isn't dropped mid-wait.
+_audio_locks: dict[UUID, tuple[asyncio.Lock, int]] = {}
 
 
 def _cached_audio(paper_id: UUID) -> FileResponse | None:
@@ -435,14 +435,21 @@ async def get_paper_audio(
     if db is None:
         raise HTTPException(status_code=404, detail="Audio needs a database")
 
-    lock = _audio_locks.setdefault(paper_id, asyncio.Lock())
-    async with lock:
-        if (hit := _cached_audio(paper_id)) is not None:
-            return hit
-        try:
+    lock, waiters = _audio_locks.get(paper_id, (asyncio.Lock(), 0))
+    _audio_locks[paper_id] = (lock, waiters + 1)
+    try:
+        async with lock:
+            if (hit := _cached_audio(paper_id)) is not None:
+                return hit
             return await _synthesize_paper_audio(paper_id, db)
-        finally:
-            _audio_locks.pop(paper_id, None)
+    finally:
+        cur = _audio_locks.get(paper_id)
+        if cur is not None:
+            cur_lock, cur_waiters = cur
+            if cur_waiters <= 1:
+                _audio_locks.pop(paper_id, None)
+            else:
+                _audio_locks[paper_id] = (cur_lock, cur_waiters - 1)
 
 
 async def _synthesize_paper_audio(paper_id: UUID, db: AsyncSession) -> FileResponse:

@@ -68,7 +68,7 @@ async def enrich_citations(
                     resp.raise_for_status()
                     payload = resp.json()
                     break
-                except httpx.HTTPError as exc:
+                except (httpx.HTTPError, ValueError) as exc:
                     print(f"[citations] S2 batch failed: {exc}", flush=True)
                     break
             for aid, (cites, infl) in apply_s2_counts(chunk, payload).items():

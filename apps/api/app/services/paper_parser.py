@@ -134,7 +134,7 @@ def parse_latexml_document(
             obj = fig_el.select_one("object[data]")
             if obj and obj.get("data"):
                 media_url = urljoin(final_url, str(obj["data"]))
-        if not media_url:
+        if not media_url or not media_url.startswith(("http://", "https://")):
             continue
         cap_el = fig_el.select_one("figcaption.ltx_caption")
         caption = _clean_ws(cap_el.get_text(" ", strip=True)) if cap_el else f"Figure {idx}"
@@ -150,6 +150,8 @@ def parse_latexml_document(
     # 3. Verbatim Sections (preserve every paragraph, equation, and figure order)
     sections: list[ParsedSection] = []
     for s_idx, sec_el in enumerate(soup.select("section.ltx_section"), start=1):
+        if sec_el.find_parent("section", class_="ltx_section"):
+            continue
         h_tag = sec_el.find(["h2", "h3"], class_="ltx_title_section", recursive=False)
         number, heading = _extract_heading_parts(h_tag, s_idx)
         sec_id = f"sec-{s_idx}"

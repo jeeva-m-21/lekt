@@ -271,17 +271,32 @@ async def update_query(
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found")
 
-        text_changed = False
-        if payload.title is not None and payload.title != row.title:
-            row.title = payload.title
-            text_changed = True
-        if payload.query_text is not None and payload.query_text != row.query_text:
-            row.query_text = payload.query_text
-            text_changed = True
-        if payload.filters is not None:
-            row.filters = payload.filters.model_dump()
+        new_title = payload.title if payload.title is not None else row.title
+        new_query_text = payload.query_text if payload.query_text is not None else row.query_text
+        text_changed = (new_title != row.title) or (new_query_text != row.query_text)
+        new_filters = payload.filters.model_dump() if payload.filters is not None else row.filters
+        # Release the read transaction before calling the external embedding service.
+        await db.rollback()
+
+        emb: list[float] | None = None
+        emb_real = False
         if text_changed:
-            emb, emb_real = await embed_text_checked(f"{row.title} {row.query_text}")
+            emb, emb_real = await embed_text_checked(f"{new_title} {new_query_text}")
+
+        row = await db.scalar(
+            select(FeedQuery).where(
+                FeedQuery.id == query_id,
+                FeedQuery.user_id == user_id,
+                FeedQuery.is_active.is_(True),
+            )
+        )
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stream not found")
+
+        row.title = new_title
+        row.query_text = new_query_text
+        row.filters = new_filters
+        if text_changed and emb is not None:
             row.query_embedding = emb
             row.embedding_is_fallback = not emb_real
         row.updated_at = utcnow()

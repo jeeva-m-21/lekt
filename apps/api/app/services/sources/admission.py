@@ -165,7 +165,7 @@ def decide(
         why = f", semantic {sem:.2f}" if sem is not None else ""
         score = round(min(1.0, 0.5 * sig + 0.5 * intr), 4)
         community = community_score(r)
-        known = signal is not None or r.upvotes > 0
+        known = signal is not None or community >= MIN_SIGNIFICANCE
         if community >= VIRAL_COMMUNITY and intr < MIN_INTEREST:
             outcome, reason = "admit", f"community trend ({r.upvotes} upvotes) overrides topic scope"
         elif intr < MIN_INTEREST:
@@ -183,17 +183,22 @@ def decide(
 
 
 def _merge_by_id(records: list[HarvestedPaper]) -> dict[str, HarvestedPaper]:
-    """One representative per arXiv ID for scoring: max upvotes, first non-empty categories."""
+    """One representative per arXiv ID for scoring: max upvotes, earliest date, richest metadata."""
     merged: dict[str, HarvestedPaper] = {}
     for r in records:
         cur = merged.get(r.arxiv_id)
         if cur is None:
             merged[r.arxiv_id] = r
             continue
-        if r.upvotes > cur.upvotes or (not cur.categories and r.categories):
-            merged[r.arxiv_id] = replace(
-                cur, upvotes=max(r.upvotes, cur.upvotes), categories=cur.categories or r.categories
-            )
+        merged[r.arxiv_id] = replace(
+            cur,
+            upvotes=max(r.upvotes, cur.upvotes),
+            categories=cur.categories or r.categories,
+            published_at=min(cur.published_at, r.published_at),
+            code_url=cur.code_url or r.code_url,
+            doi=cur.doi or r.doi,
+            authors=cur.authors or r.authors,
+        )
     return merged
 
 

@@ -236,6 +236,7 @@ async def google_callback(
             exp=int(time.time()) + APP_CODE_TTL_S,
             extra_claims={
                 "typ": TOKEN_TYP_APP_CODE,
+                "jti": uuid.uuid4().hex,
                 "cc": st["cc"],
                 "email": claims["email"],
                 "name": claims.get("name") or claims["email"],
@@ -251,6 +252,29 @@ class AppCodeExchange(BaseModel):
     code_verifier: str = Field(min_length=43, max_length=128)
 
 
+# Fallback single-use jti replay set (bounded by TTL) when Redis isn't configured.
+_used_app_codes: dict[str, float] = {}
+
+
+async def _claim_app_code_jti(jti: str, ttl_s: int = APP_CODE_TTL_S) -> bool:
+    """Return True if ``jti`` was unused and is now claimed; False on replay."""
+    from app.services import upstash
+
+    client = upstash.get_redis()
+    if client is not None and client.available:
+        res = await client.command("SET", f"lekt:app_code:{jti}", "1", "NX", "EX", str(ttl_s))
+        if res is not None:
+            return res == "OK"
+    now = time.time()
+    expired = [k for k, exp in _used_app_codes.items() if exp <= now]
+    for k in expired:
+        _used_app_codes.pop(k, None)
+    if jti in _used_app_codes:
+        return False
+    _used_app_codes[jti] = now + ttl_s
+    return True
+
+
 @router.post("/app/exchange")
 async def exchange_app_code(payload: AppCodeExchange) -> dict[str, str]:
     """Swap the one-time code from the ``lekt://auth`` redirect for a session (PKCE, RFC 7636)."""
@@ -260,10 +284,13 @@ async def exchange_app_code(payload: AppCodeExchange) -> dict[str, str]:
         if claims.get("typ") != TOKEN_TYP_APP_CODE:
             raise ValueError("not an app code")
         challenge = str(claims["cc"])
+        jti = claims.get("jti")
     except (ValueError, KeyError) as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired code") from exc
     if not hmac.compare_digest(_pkce_s256(payload.code_verifier), challenge):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "code_verifier does not match")
+    if jti and not await _claim_app_code_jti(str(jti)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Code has already been used")
     return {"token": _mint_session(secret, claims["sub"], claims)}
 
 
@@ -325,6 +352,10 @@ async def merge_guest(
                 update(model).where(model.user_id == guest_id).values(user_id=user_id)
             )
             moved += res.rowcount or 0
+        from sqlalchemy import delete as sa_delete
+        from app.models import User
+
+        await db.execute(sa_delete(User).where(User.id == guest_id))
         await db.commit()
     except SQLAlchemyError:
         await db.rollback()

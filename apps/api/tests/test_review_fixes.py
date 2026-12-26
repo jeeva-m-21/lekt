@@ -43,6 +43,20 @@ async def test_owner_can_still_rename_own_collection(client: AsyncClient) -> Non
     assert renamed.json()["name"] == "Final"
 
 
+async def test_create_collection_rejects_duplicate_name(client: AsyncClient) -> None:
+    owner = {"X-User-Id": str(uuid4())}
+    first = await client.post("/v1/collections", json={"name": "Speculative Decoding"}, headers=owner)
+    assert first.status_code == 201
+
+    dup = await client.post("/v1/collections", json={"name": "  speculative decoding  "}, headers=owner)
+    assert dup.status_code == 409
+
+    # Different user may still use the same name
+    other = {"X-User-Id": str(uuid4())}
+    other_col = await client.post("/v1/collections", json={"name": "Speculative Decoding"}, headers=other)
+    assert other_col.status_code == 201
+
+
 async def test_interaction_batch_is_bounded(client: AsyncClient) -> None:
     event = {
         "paper_id": str(uuid4()),

@@ -29,11 +29,33 @@ _AUDIO_RE = re.compile(r"^(/v1/audio/)[^/]+(\.mp3)$")
 _COLLECTION_ITEMS_RE = re.compile(r"^(/v1/collections/)[^/]+(/items/)[^/]+$")
 _COLLECTION_RE = re.compile(r"^(/v1/collections/)[^/]+$")
 _QUERY_RE = re.compile(r"^(/v1/queries/)[^/]+$")
+_STATIC_ROUTES = frozenset({
+    "/",
+    "/health",
+    "/health/ready",
+    "/metrics",
+    "/robots.txt",
+    "/v1/feed",
+    "/v1/stats",
+    "/v1/queries",
+    "/v1/collections",
+    "/v1/interactions/batch",
+    "/v1/sync/delta",
+    "/v1/sync/stream",
+    "/v1/auth/me",
+    "/v1/auth/guest",
+    "/v1/auth/merge-guest",
+    "/v1/auth/app/exchange",
+    "/v1/auth/google/start",
+    "/v1/auth/google/callback",
+})
 
 
 def normalize_route(path: str) -> str:
-    """Collapse dynamic path segments to keep Prometheus label cardinality bounded."""
+    """Collapse dynamic path segments and bucket unknown paths to bound label cardinality."""
     clean = path.rstrip("/") or "/"
+    if clean in _STATIC_ROUTES:
+        return clean
     for pattern, repl in (
         (_STREAM_RE, r"\1:id\2"),
         (_PAPER_RE, r"\1:id"),
@@ -45,7 +67,7 @@ def normalize_route(path: str) -> str:
         updated = pattern.sub(repl, clean)
         if updated != clean:
             return updated
-    return clean
+    return "__unmatched__"
 
 
 def _escape_label(value: str) -> str:

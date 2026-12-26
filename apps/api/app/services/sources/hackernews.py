@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
 
@@ -18,7 +18,10 @@ from app.services.sources.arxiv_api import fetch_arxiv_metadata
 
 HN_SEARCH_URL = "https://hn.algolia.com/api/v1/search_by_date"
 _ARXIV_HOSTS = {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}
-_ARXIV_PATH_RE = re.compile(r"^/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?/?$")
+_ARXIV_PATH_RE = re.compile(
+    r"^/(?:abs|pdf|html)/(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?(?:\.pdf)?/?$",
+    re.IGNORECASE,
+)
 
 
 def extract_arxiv_id(url: str | None) -> str | None:
@@ -63,10 +66,10 @@ class HackerNewsSource:
     async def _fetch(
         self, client: httpx.AsyncClient, days_back: int, today: date | None
     ) -> list[HarvestedPaper]:
-        today = today or date.today()
+        today = today or datetime.now(timezone.utc).date()
         # HN discussion lags submission; look back at least a week so points have accrued.
         since = today - timedelta(days=max(days_back, 7))
-        since_ts = int(time.mktime(since.timetuple()))
+        since_ts = int(datetime(since.year, since.month, since.day, tzinfo=timezone.utc).timestamp())
         try:
             resp = await client.get(
                 HN_SEARCH_URL,

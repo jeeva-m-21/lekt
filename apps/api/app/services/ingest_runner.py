@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -20,8 +21,10 @@ from app.services.sources.store import upsert_records
 from app.services.card_quality import card_quality_issues
 from app.services.card_generator import CardLLMClient, generate_paper_card
 from app.services.llm_client import llm_configured
-from app.services.enrichment import embed_text
+from app.services.enrichment import embed_text_checked
 from app.services.section_extractor import extract_from_arxiv_id
+
+logger = logging.getLogger(__name__)
 
 
 async def seed_fixture_cards(session: AsyncSession, fixtures_path: Path | None = None) -> int:
@@ -185,7 +188,9 @@ async def harvest_and_generate_cards(
     skipped_unfit = 0
     for paper in uncarded:
         if paper.embedding is None:
-            paper.embedding = await embed_text(f"{paper.title}\n{paper.abstract}")
+            emb, emb_real = await embed_text_checked(f"{paper.title}\n{paper.abstract}")
+            if emb_real:
+                paper.embedding = emb
 
         sections = [{"id": "abstract", "heading": "Abstract", "text": paper.abstract}]
         figures: list[dict] = []
@@ -198,8 +203,8 @@ async def harvest_and_generate_cards(
                     sections = extracted["sections"]
                 if extracted.get("figures"):
                     figures = extracted["figures"]
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("section extraction failed for %s: %s", paper.arxiv_id, exc)
 
         card_content = await generate_paper_card(
             paper_meta={
@@ -320,7 +325,7 @@ async def upgrade_with_llm(session: AsyncSession, limit: int = 25) -> dict[str, 
 
     async def _fetch_remote(paper: Paper):
         async with sem:
-            emb = await embed_text(f"{paper.title}\n{paper.abstract}")
+            emb, emb_real = await embed_text_checked(f"{paper.title}\n{paper.abstract}")
             card_content = None
             if paper.id in needs_card_ids:
                 sections = [{"id": "abstract", "heading": "Abstract", "text": paper.abstract}]
@@ -334,15 +339,19 @@ async def upgrade_with_llm(session: AsyncSession, limit: int = 25) -> dict[str, 
                     figures=[],
                     llm_client=llm_client,
                 )
-            return paper, emb, card_content
+            return paper, emb, emb_real, card_content
 
     results = await asyncio.gather(*[_fetch_remote(p) for p in papers])
     reembedded = 0
     upgraded_cards = 0
-    for paper, emb, card_content in results:
-        paper.embedding = emb
-        reembedded += 1
-        if card_content is not None:
+    for paper, emb, emb_real, card_content in results:
+        if emb_real:
+            paper.embedding = emb
+            reembedded += 1
+        if card_content is not None and card_content.verification_status != "summary":
+            if card_quality_issues(card_content.model_dump(mode="json")):
+                logger.warning("skipping unfit LLM upgrade for %s", paper.arxiv_id)
+                continue
             existing_card = await session.scalar(
                 select(PaperCard).where(PaperCard.paper_id == paper.id)
             )
@@ -354,9 +363,8 @@ async def upgrade_with_llm(session: AsyncSession, limit: int = 25) -> dict[str, 
                 existing_card.limitations = card_content.limitations.model_dump()
                 existing_card.audio_script = card_content.audio_script
                 existing_card.verification_status = card_content.verification_status
-                if card_content.verification_status != "summary":  # the LLM card was kept
-                    existing_card.model_version = settings.llm_model
-                    upgraded_cards += 1
+                existing_card.model_version = settings.llm_model
+                upgraded_cards += 1
 
     await session.commit()
     return {"reembedded": reembedded, "upgraded_cards": upgraded_cards}

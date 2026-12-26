@@ -66,6 +66,12 @@ def create_app() -> FastAPI:
     @app.exception_handler(SQLAlchemyError)
     @app.exception_handler(ConnectionError)  # asyncpg: connection refused / reset
     async def _db_unavailable(request: Request, exc: Exception) -> JSONResponse:
+        # Data/integrity bugs should not masquerade as transient 503s.
+        from sqlalchemy.exc import DataError, IntegrityError, MultipleResultsFound
+
+        if isinstance(exc, (DataError, IntegrityError, MultipleResultsFound)):
+            logging.getLogger("lekt.db").warning("database request error on %s: %s", request.url.path, exc)
+            return JSONResponse({"detail": "Invalid request data"}, status_code=400)
         # A failed save must look failed (clients keep their retry queue), never like a 500 bug
         # or, as before, a success that only lived in process memory.
         metrics_store.record_db_error()
@@ -87,7 +93,7 @@ def create_app() -> FastAPI:
             return PlainTextResponse("not found\n", status_code=404)
         auth = request.headers.get("authorization") or ""
         token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-        if not token or not hmac.compare_digest(token, expected):
+        if not token or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
             return PlainTextResponse("unauthorized\n", status_code=401)
         return PlainTextResponse(
             metrics_store.render_prometheus(),

@@ -1,10 +1,10 @@
 """Hugging Face Daily Papers source: community-curated arXiv papers with upvotes."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 
-from app.services.arxiv_harvester import HarvestedPaper, normalize_arxiv_id
+from app.services.arxiv_harvester import HarvestedPaper, normalize_arxiv_id, plausible_published_at
 from app.services.sources.arxiv_api import fetch_arxiv_categories
 
 HF_DAILY_URL = "https://huggingface.co/api/daily_papers"
@@ -18,7 +18,7 @@ def _date(raw: Any) -> date:
     try:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).date()
     except ValueError:
-        return date.today()
+        return datetime.now(timezone.utc).date()
 
 
 def parse_hf_daily_papers(payload: Any) -> list[HarvestedPaper]:
@@ -47,7 +47,7 @@ def parse_hf_daily_papers(payload: Any) -> list[HarvestedPaper]:
                 abstract=abstract,
                 authors=authors,
                 categories=[],
-                published_at=_date(paper.get("publishedAt")),
+                published_at=plausible_published_at(aid, _date(paper.get("publishedAt"))),
                 oa_pdf_url=f"https://arxiv.org/pdf/{aid}",
                 ar5iv_url=f"https://ar5iv.labs.arxiv.org/html/{aid}",
                 source="huggingface",

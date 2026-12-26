@@ -100,8 +100,10 @@ def _resolve_figure_url(src: str, base_url: str | None = None) -> str:
     cleaned = src.strip()
     if not cleaned:
         return ""
-    if cleaned.startswith(("http://", "https://", "data:")):
+    if cleaned.startswith(("http://", "https://")):
         return cleaned
+    if cleaned.lower().startswith(("data:", "javascript:", "vbscript:")):
+        return ""
     if base_url:
         base = base_url if base_url.endswith("/") else f"{base_url}/"
         return urljoin(base, cleaned)
