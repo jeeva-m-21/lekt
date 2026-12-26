@@ -128,11 +128,15 @@ export function Sidebar({
   };
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("lekt-theme");
-    if (saved === "light" || saved === "dark") {
-      setTheme(saved);
-      document.documentElement.classList.toggle("dark", saved === "dark");
-    } else {
+    try {
+      const saved = window.localStorage.getItem("lekt-theme");
+      if (saved === "light" || saved === "dark") {
+        setTheme(saved);
+        document.documentElement.classList.toggle("dark", saved === "dark");
+      } else {
+        document.documentElement.classList.add("dark");
+      }
+    } catch {
       document.documentElement.classList.add("dark");
     }
   }, []);
@@ -141,10 +145,16 @@ export function Sidebar({
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
     document.documentElement.classList.toggle("dark", next === "dark");
-    window.localStorage.setItem("lekt-theme", next);
+    try {
+      window.localStorage.setItem("lekt-theme", next);
+    } catch {
+      /* ignore */
+    }
   };
 
-  const progressPct = totalCount ? Math.round((readCount / totalCount) * 100) : 0;
+  const progressPct = totalCount
+    ? Math.min(100, Math.round((readCount / totalCount) * 100))
+    : 0;
 
   const navContent = (
     <div className="flex h-full flex-col justify-between px-3 py-4">

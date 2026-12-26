@@ -381,39 +381,76 @@ export function FeedList({ items: initialItems }: FeedListProps) {
       setPaperNotes(storedNotes);
     }
 
+    const mergeCollectionRecords = (
+      prev: CollectionRecord[],
+      incoming: CollectionRecord[],
+    ): { next: CollectionRecord[]; renames: Record<string, string> } => {
+      const merged: CollectionRecord[] = [...prev];
+      const renames: Record<string, string> = {};
+      for (const col of incoming) {
+        const norm = col.name.trim().toLowerCase();
+        const idx = merged.findIndex(
+          (m) => m.id === col.id || m.name.trim().toLowerCase() === norm
+        );
+        if (idx === -1) {
+          merged.push(col);
+        } else if (!isServerId(merged[idx].id) && isServerId(col.id)) {
+          // Prefer the persisted server UUID over the starter slug placeholder.
+          renames[merged[idx].id] = col.id;
+          merged[idx] = col;
+        }
+      }
+      // Deduplicate by id in case both a slug and a matching UUID existed.
+      const seenIds = new Set<string>();
+      const next = merged.filter((m) => {
+        if (seenIds.has(m.id)) return false;
+        seenIds.add(m.id);
+        return true;
+      });
+      return { next, renames };
+    };
+
+    const applyRenamesToPaperCollections = (renames: Record<string, string>) => {
+      if (Object.keys(renames).length === 0) return;
+      setPaperCollections((prev) => {
+        const next: Record<string, string[]> = {};
+        for (const [paperId, colIds] of Object.entries(prev)) {
+          next[paperId] = Array.from(new Set(colIds.map((id) => renames[id] ?? id)));
+        }
+        writeStoredJson(STORAGE_KEYS.paperCollections, next);
+        return next;
+      });
+      setActiveCollectionId((curr) => (curr && renames[curr] ? renames[curr] : curr));
+    };
+
     const storedCollections = readStoredJson<CollectionRecord[]>(
       STORAGE_KEYS.collections
     );
-    if (storedCollections && storedCollections.length > 0) {
-      setCollections((prev) => {
-        const merged = [...prev];
-        for (const col of storedCollections) {
-          if (!merged.some((m) => m.id === col.id)) {
-            merged.push(col);
-          }
-        }
-        return merged;
-      });
+    const localBase = storedCollections && storedCollections.length > 0
+      ? mergeCollectionRecords(DEFAULT_COLLECTIONS, storedCollections)
+      : null;
+    if (localBase) {
+      writeStoredJson(STORAGE_KEYS.collections, localBase.next);
+      setCollections(localBase.next);
+      if (Object.keys(localBase.renames).length > 0) {
+        applyRenamesToPaperCollections(localBase.renames);
+      }
     }
 
-    void fetchCollections().then((remote) => {
-      if (!remote || remote.length === 0) return;
-      setCollections((prev) => {
-        const merged = [...prev];
-        for (const col of remote) {
-          if (
-            !merged.some(
-              (m) =>
-                m.id === col.id ||
-                m.name.toLowerCase() === col.name.toLowerCase()
-            )
-          ) {
-            merged.push(col);
-          }
+    void fetchCollections()
+      .then((remote) => {
+        if (!remote || remote.length === 0) return;
+        const baseList = localBase?.next ?? DEFAULT_COLLECTIONS;
+        const { next, renames } = mergeCollectionRecords(baseList, remote);
+        writeStoredJson(STORAGE_KEYS.collections, next);
+        setCollections(next);
+        if (Object.keys(renames).length > 0) {
+          applyRenamesToPaperCollections(renames);
         }
-        return merged;
+      })
+      .finally(() => {
+        setCollectionsSettled(true);
       });
-    });
 
     const storedQueries = readStoredJson<FocusQueryRecord[]>(
       STORAGE_KEYS.customQueries
@@ -577,23 +614,40 @@ export function FeedList({ items: initialItems }: FeedListProps) {
   const streamCacheKey = `${STREAM_CACHE_PREFIX}${activeStreamId}:${sourcesKey}:${sort}:${debouncedSearch}`;
   const currentStream =
     streamState && streamState.key === streamCacheKey ? streamState : null;
+  const [collectionsSettled, setCollectionsSettled] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
   const streamItems = currentStream?.items ?? null;
   const streamTotal = currentStream?.total ?? null;
   const nextCursor = currentStream?.nextCursor ?? null;
+
+  useEffect(() => {
+    return () => {
+      loadMoreAbortRef.current?.abort();
+    };
+  }, [streamCacheKey]);
 
   useEffect(() => {
     if (!streamItems || streamItems.length === 0) return;
     setKnownItems((prev) => {
       const next = { ...prev };
       for (const item of streamItems) next[item.paper.id] = item;
-      // keep the newest MAX_KNOWN_ITEMS so localStorage stays small
-      const trimmed = Object.values(next)
-        .sort((a, b) => b.paper.published_at.localeCompare(a.paper.published_at))
-        .slice(0, MAX_KNOWN_ITEMS);
+      const protectedIds = new Set<string>([
+        ...Object.keys(bookmarkedIds).filter((id) => bookmarkedIds[id]),
+        ...Object.keys(savedIds).filter((id) => savedIds[id]),
+        ...Object.keys(paperCollections),
+      ]);
+      const all = Object.values(next);
+      const pinned = all.filter((i) => protectedIds.has(i.paper.id));
+      const evictable = all
+        .filter((i) => !protectedIds.has(i.paper.id))
+        .sort((a, b) => (b.paper.published_at ?? "").localeCompare(a.paper.published_at ?? ""))
+        .slice(0, Math.max(0, MAX_KNOWN_ITEMS - pinned.length));
+      const trimmed = [...pinned, ...evictable];
       writeStoredJson(STORAGE_KEYS.knownItems, trimmed);
       return Object.fromEntries(trimmed.map((i) => [i.paper.id, i]));
     });
-  }, [streamItems]);
+  }, [streamItems, bookmarkedIds, savedIds, paperCollections]);
 
   useSyncStream({
     onDelta: () => {
@@ -732,10 +786,20 @@ export function FeedList({ items: initialItems }: FeedListProps) {
   ]);
 
   const loadMore = useCallback(async () => {
-    if (activeView !== "feed" || !nextCursor || isLoadingFeed || isLoadingMore) {
+    if (
+      activeView !== "feed" ||
+      !nextCursor ||
+      isLoadingFeed ||
+      isLoadingMore ||
+      loadingMoreRef.current
+    ) {
       return;
     }
     const reqId = streamRequestIdRef.current;
+    loadingMoreRef.current = true;
+    loadMoreAbortRef.current?.abort();
+    const ac = new AbortController();
+    loadMoreAbortRef.current = ac;
     setIsLoadingMore(true);
     try {
       const res = await fetchStreamPapers({
@@ -745,8 +809,9 @@ export function FeedList({ items: initialItems }: FeedListProps) {
         q: debouncedSearch,
         cursor: nextCursor,
         limit: 15,
+        signal: ac.signal,
       });
-      if (!res || reqId !== streamRequestIdRef.current) return;
+      if (!res || ac.signal.aborted || reqId !== streamRequestIdRef.current) return;
       setStreamState((prev) => {
         const existing = prev && prev.key === streamCacheKey ? prev.items : [];
         const seen = new Set(existing.map((i) => i.paper.id));
@@ -766,6 +831,10 @@ export function FeedList({ items: initialItems }: FeedListProps) {
         };
       });
     } finally {
+      loadingMoreRef.current = false;
+      if (loadMoreAbortRef.current === ac) {
+        loadMoreAbortRef.current = null;
+      }
       if (reqId === streamRequestIdRef.current) {
         setIsLoadingMore(false);
       }
@@ -855,22 +924,38 @@ export function FeedList({ items: initialItems }: FeedListProps) {
   ): { renames: Record<string, string>; ready: Record<string, Promise<boolean>> } => {
     const renames: Record<string, string> = {};
     const ready: Record<string, Promise<boolean>> = {};
-    for (const id of ids) {
+    const uniqueIds = Array.from(new Set(ids));
+    for (const id of uniqueIds) {
       if (isServerId(id)) continue;
+      const name = known.find((c) => c.id === id)?.name ?? "Saved";
+      const existingServer = known.find(
+        (c) => isServerId(c.id) && c.name.trim().toLowerCase() === name.trim().toLowerCase()
+      );
+      if (existingServer) {
+        renames[id] = existingServer.id;
+        ready[existingServer.id] = Promise.resolve(true);
+        continue;
+      }
       const fresh = newUuid();
       renames[id] = fresh;
-      ready[fresh] = createCollection(fresh, known.find((c) => c.id === id)?.name ?? "Saved");
+      ready[fresh] = createCollection(fresh, name);
     }
     if (Object.keys(renames).length === 0) return { renames, ready };
     setCollections((prev) => {
-      const next = prev.map((c) => (renames[c.id] ? { ...c, id: renames[c.id] } : c));
+      const mapped = prev.map((c) => (renames[c.id] ? { ...c, id: renames[c.id] } : c));
+      const seenIds = new Set<string>();
+      const next = mapped.filter((c) => {
+        if (seenIds.has(c.id)) return false;
+        seenIds.add(c.id);
+        return true;
+      });
       writeStoredJson(STORAGE_KEYS.collections, next);
       return next;
     });
     setPaperCollections((prev) => {
       const next: Record<string, string[]> = {};
       for (const [paperId, colIds] of Object.entries(prev)) {
-        next[paperId] = colIds.map((id) => renames[id] ?? id);
+        next[paperId] = Array.from(new Set(colIds.map((id) => renames[id] ?? id)));
       }
       writeStoredJson(STORAGE_KEYS.paperCollections, next);
       return next;
@@ -885,27 +970,36 @@ export function FeedList({ items: initialItems }: FeedListProps) {
   // UUIDs and are pushed to the server with their papers, notes and tags.
   const migratedRef = useRef(false);
   useEffect(() => {
-    if (migratedRef.current) return;
+    if (migratedRef.current || !collectionsSettled) return;
     const stored = readStoredJson<Record<string, string[]>>(STORAGE_KEYS.paperCollections) ?? {};
     const used = new Set(Object.values(stored).flat().filter((id) => !isServerId(id)));
     migratedRef.current = true;
     if (used.size === 0) return;
     const storedCols = readStoredJson<CollectionRecord[]>(STORAGE_KEYS.collections) ?? [];
-    const { renames, ready } = materializeCollections([...used], [...DEFAULT_COLLECTIONS, ...storedCols]);
+    const { renames, ready } = materializeCollections(
+      [...used],
+      [...collections, ...DEFAULT_COLLECTIONS, ...storedCols],
+    );
     const notes = readStoredJson<Record<string, string>>(STORAGE_KEYS.paperNotes) ?? {};
     const tags = readStoredJson<Record<string, string[]>>(STORAGE_KEYS.paperTags) ?? {};
     for (const [paperId, colIds] of Object.entries(stored)) {
       for (const id of colIds) {
         const target = renames[id];
         if (target) {
-          void ready[target].then(() =>
-            savePaperToCollection(target, paperId, notes[paperId] ?? "", tags[paperId] ?? [])
-          );
+          void ready[target].then((ok) => {
+            if (!ok) return;
+            return savePaperToCollection(
+              target,
+              paperId,
+              notes[paperId] ?? "",
+              tags[paperId] ?? [],
+            );
+          });
         }
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collections]);
+  }, [collections, collectionsSettled]);
 
   const handleSaveModalConfirm = (data: {
     collectionIds: string[];
@@ -1009,12 +1103,9 @@ export function FeedList({ items: initialItems }: FeedListProps) {
     payload: { title: string; query_text: string }
   ) => {
     const updated = await updateQuery(queryId, payload);
+    if (!updated) return;
     setCustomQueries((prev) => {
-      const next = prev.map((q) =>
-        q.id === queryId
-          ? updated ?? { ...q, title: payload.title, query_text: payload.query_text }
-          : q
-      );
+      const next = prev.map((q) => (q.id === queryId ? updated : q));
       writeStoredJson(STORAGE_KEYS.customQueries, next);
       return next;
     });
@@ -1025,7 +1116,8 @@ export function FeedList({ items: initialItems }: FeedListProps) {
   };
 
   const handleDeleteQuery = async (queryId: string) => {
-    await deleteQuery(queryId);
+    const ok = await deleteQuery(queryId);
+    if (!ok) return;
     setCustomQueries((prev) => {
       const next = prev.filter((q) => q.id !== queryId);
       writeStoredJson(STORAGE_KEYS.customQueries, next);

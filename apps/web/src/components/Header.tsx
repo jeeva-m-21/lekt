@@ -14,11 +14,15 @@ export function Header({ feedSource, totalCount }: HeaderProps) {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("lekt-theme");
-    if (saved === "light" || saved === "dark") {
-      setTheme(saved);
-      document.documentElement.classList.toggle("dark", saved === "dark");
-    } else {
+    try {
+      const saved = window.localStorage.getItem("lekt-theme");
+      if (saved === "light" || saved === "dark") {
+        setTheme(saved);
+        document.documentElement.classList.toggle("dark", saved === "dark");
+      } else {
+        document.documentElement.classList.add("dark");
+      }
+    } catch {
       document.documentElement.classList.add("dark");
     }
   }, []);
@@ -27,7 +31,11 @@ export function Header({ feedSource, totalCount }: HeaderProps) {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
     document.documentElement.classList.toggle("dark", next === "dark");
-    window.localStorage.setItem("lekt-theme", next);
+    try {
+      window.localStorage.setItem("lekt-theme", next);
+    } catch {
+      /* ignore */
+    }
   };
 
   return (

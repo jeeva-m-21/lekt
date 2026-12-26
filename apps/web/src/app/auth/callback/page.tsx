@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LektMark } from "@/components/brand/LektMark";
 import { getDeviceId } from "@/lib/api";
@@ -16,8 +16,11 @@ const ERRORS: Record<string, string> = {
 export default function AuthCallbackPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const handledRef = useRef(false);
 
   useEffect(() => {
+    if (handledRef.current) return;
+    handledRef.current = true;
     const params = new URLSearchParams(window.location.hash.slice(1));
     // Drop the token from the address bar / history right away.
     window.history.replaceState(null, "", window.location.pathname);

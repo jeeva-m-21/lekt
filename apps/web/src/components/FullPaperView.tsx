@@ -11,10 +11,19 @@ import {
   Play,
   Sun,
   Type,
+  X,
   ZoomIn,
 } from "lucide-react";
 import type { FeedItem } from "@lekt/shared";
 import { getApiBaseUrl, sendInteraction } from "@/lib/api";
+import {
+  collectCardEvidence,
+  findBestEvidence,
+  findEvidenceHighlightRange,
+  findMatchingSectionId,
+  segmentVerifiedNumbers,
+  type EvidenceSpan,
+} from "@/lib/evidence";
 import {
   buildFullPaperViewModel,
   type PaperFigure,
@@ -99,6 +108,84 @@ export function FullPaperView({ item }: FullPaperViewProps) {
   const [audioDuration, setAudioDuration] = useState(card.audio_duration_sec);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [activeFigure, setActiveFigure] = useState<PaperFigure | null>(null);
+  const [activeEvidence, setActiveEvidence] = useState<{
+    span: EvidenceSpan;
+    token?: string;
+  } | null>(null);
+
+  const evidence = useMemo(() => collectCardEvidence(card), [card]);
+
+  const compactReadMinutes = useMemo(() => {
+    const words = [
+      vm.deltaText,
+      vm.abstractCompact,
+      ...vm.sections.flatMap((s) => [
+        s.compactLead,
+        ...s.compactBullets.map((b) => `${b.lead} ${b.text}`),
+      ]),
+    ]
+      .join(" ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+    return Math.max(1, Math.round(words / 220));
+  }, [vm]);
+
+  const jumpTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (jumpTimerRef.current !== null) {
+        window.clearTimeout(jumpTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeEvidence) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActiveEvidence(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [activeEvidence]);
+
+  useEffect(() => {
+    if (!aaOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAaOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [aaOpen]);
+
+  const matchedEvidenceSectionId = useMemo(
+    () =>
+      activeEvidence
+        ? findMatchingSectionId(activeEvidence.span.section, vm.sections)
+        : null,
+    [activeEvidence, vm.sections],
+  );
+
+  const jumpToEvidenceSection = (sectionId: string) => {
+    const resolvedId = findMatchingSectionId(sectionId, vm.sections);
+    setActiveEvidence(null);
+    if (resolvedId) {
+      setSectionOverrides((prev) => ({ ...prev, [resolvedId]: "original" }));
+      if (jumpTimerRef.current !== null) {
+        window.clearTimeout(jumpTimerRef.current);
+      }
+      jumpTimerRef.current = window.setTimeout(() => {
+        document.getElementById(resolvedId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        jumpTimerRef.current = null;
+      }, 60);
+    }
+  };
 
   const audioSrc = card.audio_url
     ? card.audio_url.startsWith("http")
@@ -458,9 +545,16 @@ export function FullPaperView({ item }: FullPaperViewProps) {
               {paper.read_time_minutes ? (
                 <>
                   <span>·</span>
-                  <span>{paper.read_time_minutes} min read</span>
+                  <span>
+                    Compact {compactReadMinutes} min · Original {paper.read_time_minutes} min
+                  </span>
                 </>
-              ) : null}
+              ) : (
+                <>
+                  <span>·</span>
+                  <span>Compact {compactReadMinutes} min</span>
+                </>
+              )}
               {paper.citation_count > 0 && (
                 <>
                   <span>·</span>
@@ -504,10 +598,27 @@ export function FullPaperView({ item }: FullPaperViewProps) {
                 Core Contribution · What Changed
               </p>
               <p className="mt-2 text-[1.04em] leading-[1.6] text-textPrimary">
-                <MathText
-                  text={vm.deltaText}
-                  terms={firstUseByBlock["delta"] ?? []}
-                />
+                {(() => {
+                  const segs = segmentVerifiedNumbers(vm.deltaText, evidence);
+                  if (!segs.some((s) => s.evidence)) {
+                    return <MathText text={vm.deltaText} terms={firstUseByBlock["delta"] ?? []} />;
+                  }
+                  return segs.map((seg, i) =>
+                    seg.evidence ? (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setActiveEvidence({ span: seg.evidence!, token: seg.text })}
+                        title={`Verify "${seg.text}" in ${seg.evidence.section}`}
+                        className="inline rounded px-0.5 font-medium text-accentSignal underline decoration-accentSignal/60 decoration-dotted underline-offset-4 transition-colors hover:bg-accentSignal/15"
+                      >
+                        {seg.text}
+                      </button>
+                    ) : (
+                      <MathText key={i} text={seg.text} terms={firstUseByBlock["delta"] ?? []} />
+                    )
+                  );
+                })()}
               </p>
               {vm.scopeTags.length > 0 && (
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -537,6 +648,8 @@ export function FullPaperView({ item }: FullPaperViewProps) {
                   if (Number.isFinite(dur) && dur > 0) setAudioDuration(Math.round(dur));
                 }}
                 onTimeUpdate={(e) => setAudioElapsed(Math.floor(e.currentTarget.currentTime))}
+                onPause={() => setAudioPlaying(false)}
+                onError={() => setAudioPlaying(false)}
                 onEnded={() => {
                   setAudioPlaying(false);
                   setAudioElapsed(0);
@@ -665,20 +778,59 @@ export function FullPaperView({ item }: FullPaperViewProps) {
                 {mode === "compact" ? (
                   <>
                     <ul className="mt-5 space-y-4">
-                      {sec.compactBullets.map((b, idx) => (
-                        <li
-                          key={`${sec.id}-cmp-${idx}`}
-                          className="leading-[1.7] text-textSecondary"
-                        >
-                          <span className="font-semibold text-textPrimary">
-                            <MathText text={b.lead} terms={[]} />
-                          </span>{" "}
-                          <MathText
-                            text={b.text}
-                            terms={firstUseByBlock[`${sec.id}-cmp-${idx}`] ?? []}
-                          />
-                        </li>
-                      ))}
+                      {sec.compactBullets.map((b, idx) => {
+                        const segs = segmentVerifiedNumbers(b.text, evidence);
+                        const hasClickableNum = segs.some((s) => s.evidence);
+                        const fallbackEv = findBestEvidence(`${b.lead} ${b.text}`, evidence);
+                        return (
+                          <li
+                            key={`${sec.id}-cmp-${idx}`}
+                            className="leading-[1.7] text-textSecondary"
+                          >
+                            <span className="font-semibold text-textPrimary">
+                              <MathText text={b.lead} terms={[]} />
+                            </span>{" "}
+                            {hasClickableNum ? (
+                              segs.map((seg, i) =>
+                                seg.evidence ? (
+                                  <button
+                                    key={i}
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveEvidence({ span: seg.evidence!, token: seg.text })
+                                    }
+                                    title={`Verify "${seg.text}" in ${seg.evidence.section}`}
+                                    className="inline rounded px-0.5 font-medium text-accentSignal underline decoration-accentSignal/60 decoration-dotted underline-offset-4 transition-colors hover:bg-accentSignal/15"
+                                  >
+                                    {seg.text}
+                                  </button>
+                                ) : (
+                                  <MathText
+                                    key={i}
+                                    text={seg.text}
+                                    terms={firstUseByBlock[`${sec.id}-cmp-${idx}`] ?? []}
+                                  />
+                                )
+                              )
+                            ) : (
+                              <MathText
+                                text={b.text}
+                                terms={firstUseByBlock[`${sec.id}-cmp-${idx}`] ?? []}
+                              />
+                            )}
+                            {fallbackEv && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveEvidence({ span: fallbackEv })}
+                                className="ml-2 inline-flex items-center rounded border border-borderSubtle px-1.5 py-0.5 font-mono text-[10px] text-textMuted transition-colors hover:border-accentSignal/50 hover:text-accentSignal"
+                                aria-label="View source quote in paper"
+                              >
+                                {fallbackEv.section}
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
 
                     {/* LLM-Selected Visuals for this section */}
@@ -781,6 +933,78 @@ export function FullPaperView({ item }: FullPaperViewProps) {
         impactBadge={card.impact_badge}
         onClose={() => setActiveFigure(null)}
       />
+
+      {activeEvidence && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 backdrop-blur-sm sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Source verification"
+          onClick={() => setActiveEvidence(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-borderSubtle bg-surface p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-accentSignal">
+                  Source Quote
+                </span>
+                <span className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[10.5px] text-textSecondary">
+                  {activeEvidence.span.section} · {activeEvidence.span.layer}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveEvidence(null)}
+                aria-label="Close source quote"
+                className="rounded-md p-1 text-textMuted transition-colors hover:bg-elevated hover:text-textPrimary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <blockquote className="mt-3 rounded-lg border-l-2 border-accentSignal bg-elevated/60 px-4 py-3 font-sans text-[14px] leading-[1.65] text-textPrimary">
+              “
+              {(() => {
+                const quote = activeEvidence.span.quote;
+                const token = activeEvidence.token;
+                if (!token) return quote;
+                const range = findEvidenceHighlightRange(quote, token);
+                if (!range) return quote;
+                return (
+                  <>
+                    {quote.slice(0, range.start)}
+                    <mark className="rounded bg-accentSignal/25 px-1 text-textPrimary">
+                      {quote.slice(range.start, range.end)}
+                    </mark>
+                    {quote.slice(range.end)}
+                  </>
+                );
+              })()}
+              ”
+            </blockquote>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              {matchedEvidenceSectionId && (
+                <button
+                  type="button"
+                  onClick={() => jumpToEvidenceSection(matchedEvidenceSectionId)}
+                  className="rounded-lg bg-accentSignal px-3 py-1.5 font-sans text-[12.5px] font-medium text-[#121110] transition-opacity hover:opacity-90"
+                >
+                  Jump to section in Original
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveEvidence(null)}
+                className="rounded-lg border border-borderSubtle bg-elevated px-3 py-1.5 font-sans text-[12.5px] text-textSecondary hover:text-textPrimary"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -51,9 +51,11 @@ export function PaperDetailLoader({
 
   useEffect(() => {
     let cancelled = false;
-    if (!item) {
+    let hasItem = Boolean(initialItem);
+    if (!hasItem) {
       const cached = findCachedFeedItem(paperId);
       if (cached) {
+        hasItem = true;
         setItem(cached);
       }
     }
@@ -63,7 +65,7 @@ export function PaperDetailLoader({
       if (res.item) {
         setItem(res.item);
         setNotFoundState(false);
-      } else if (res.notFound && !item) {
+      } else if (res.notFound && !hasItem) {
         setNotFoundState(true);
       }
       setLoading(false);
@@ -72,7 +74,7 @@ export function PaperDetailLoader({
     return () => {
       cancelled = true;
     };
-  }, [paperId]);
+  }, [paperId, initialItem]);
 
   if (item) {
     return <FullPaperView item={item} />;

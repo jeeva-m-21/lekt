@@ -93,11 +93,12 @@ export function useSyncStream({ enabled = true, onDelta }: UseSyncStreamOptions)
         scheduleReconnect();
         return;
       }
-      controller = new AbortController();
+      const myController = new AbortController();
+      controller = myController;
       try {
         const res = await fetch(streamUrl, {
           headers: { Accept: "text/event-stream", ...headers },
-          signal: controller.signal,
+          signal: myController.signal,
           cache: "no-store",
         });
         if (!res.ok || !res.body) throw new Error(`sync stream ${res.status}`);
@@ -117,8 +118,9 @@ export function useSyncStream({ enabled = true, onDelta }: UseSyncStreamOptions)
           }
         }
       } catch {
-        if (disposed || controller?.signal.aborted) return;
+        if (disposed || myController.signal.aborted) return;
       }
+      if (disposed || myController.signal.aborted) return;
       scheduleReconnect();
     };
 

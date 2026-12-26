@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, FolderPlus, Hash, Plus, X } from "lucide-react";
 import type { CollectionRecord } from "../lib/api";
 
@@ -37,8 +37,12 @@ export function SaveModal({
   const [note, setNote] = useState(initialNote);
   const [newCollectionName, setNewCollectionName] = useState("");
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     setSelectedIds(initialCollectionIds);
     setTags(initialTags);
     setNote(initialNote);
