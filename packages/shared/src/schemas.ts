@@ -38,6 +38,11 @@ export const AuthorSchema = z.object({
   affiliation: z.string().nullable().optional(),
 });
 
+const HttpUrlSchema = z
+  .string()
+  .url()
+  .refine((u) => /^https?:\/\//i.test(u), { message: "URL must use http or https" });
+
 export const PaperMetaSchema = z.object({
   id: z.string().uuid(),
   arxiv_id: z.string().nullable().optional(),
@@ -51,10 +56,10 @@ export const PaperMetaSchema = z.object({
   read_time_minutes: z.number().int().positive().nullable().optional(),
   citation_count: z.number().int().nonnegative().default(0),
   influential_citation_count: z.number().int().nonnegative().default(0),
-  oa_pdf_url: z.string().url().nullable().optional(),
-  ar5iv_url: z.string().url().nullable().optional(),
+  oa_pdf_url: HttpUrlSchema.nullable().optional(),
+  ar5iv_url: HttpUrlSchema.nullable().optional(),
   upvotes: z.number().int().nonnegative().default(0),
-  code_url: z.string().url().nullable().optional(),
+  code_url: HttpUrlSchema.nullable().optional(),
   sources: z.array(z.string()).default([]),
 });
 
@@ -72,7 +77,7 @@ export const PaperCardContentSchema = z.object({
   audio_script: z.string(),
   audio_url: z.string().nullable().optional(),
   // Estimated from audio_script by the API; replaced by the real MP3 length once loaded.
-  audio_duration_sec: z.number().int().positive(),
+  audio_duration_sec: z.number().int().nonnegative(),
   verification_status: z.enum([
     "verified",
     "repaired",
@@ -85,6 +90,7 @@ export const PaperCardContentSchema = z.object({
 export const UserPaperStateSchema = z.object({
   liked: z.boolean().default(false),
   bookmarked: z.boolean().default(false),
+  saved: z.boolean().default(false).optional(),
   collection_ids: z.array(z.string().uuid()).default([]),
 });
 
@@ -142,14 +148,14 @@ export const InteractionEventSchema = z.object({
   paper_id: z.string().uuid(),
   feed_query_id: z.string().uuid().nullable().optional(),
   interaction_type: InteractionTypeSchema,
-  dwell_ms: z.number().int().nonnegative().nullable().optional(),
+  dwell_ms: z.number().int().nonnegative().max(2_147_483_647).nullable().optional(),
   detail: z.string().max(64).nullable().optional(),
   client_ts: z.string(),
 });
 
 export const InteractionBatchRequestSchema = z.object({
-  device_id: z.string().min(1),
-  events: z.array(InteractionEventSchema).min(1),
+  device_id: z.string().min(1).max(128),
+  events: z.array(InteractionEventSchema).min(1).max(1000),
 });
 
 export const FeedQueryCreateSchema = z.object({
