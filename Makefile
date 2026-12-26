@@ -30,8 +30,9 @@ api-docker: ## Run the API container (same image as production) on :8001
 web: ## Run the web app on :3000 against the local API
 	NEXT_PUBLIC_API_URL=http://127.0.0.1:8001 $(PNPM) --filter @lekt/web dev
 
-test: ## API + mobile tests
+test: ## API + web + mobile tests
 	cd $(API) && .venv/bin/python -m pytest -q
+	$(PNPM) --filter @lekt/web test
 	$(PNPM) --filter @lekt/mobile test
 
 typecheck: ## Typecheck shared, web and mobile

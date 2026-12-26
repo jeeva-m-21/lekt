@@ -99,20 +99,14 @@ jobs:
           fi
 
           KEYSTORE_PATH="/tmp/lekt-release.keystore"
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
-            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
-            KEY_ALIAS="${ANDROID_KEY_ALIAS:-lekt}"
-            KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
-          else
-            KS_PASS="lektrelease"
-            KEY_ALIAS="lekt"
-            KEY_PASS="lektrelease"
-            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" \
-              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
-              -dname "CN=Lekt, OU=Mobile, O=Lekt, L=SanFrancisco, ST=CA, C=US"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets are required to sign release APKs."
+            exit 1
           fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+          KEY_ALIAS="${ANDROID_KEY_ALIAS:-lekt}"
+          KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
 
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
@@ -123,8 +117,8 @@ jobs:
           cp "$UNSIGNED_APK" "$STRIPPED_APK"
           zip -d "$STRIPPED_APK" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/MANIFEST.MF" >/dev/null 2>&1 || true
           "$ZIPALIGN" -f -p 4 "$STRIPPED_APK" "$ALIGNED_APK"
-          "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-pass "pass:$KS_PASS" \
-            --key-pass "pass:$KEY_PASS" --ks-key-alias "$KEY_ALIAS" \
+          KS_PASS="$KS_PASS" KEY_PASS="$KEY_PASS" "$APKSIGNER" sign --ks "$KEYSTORE_PATH" \
+            --ks-pass env:KS_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" \
             --out "$OUT_APK" "$ALIGNED_APK"
           "$APKSIGNER" verify --verbose "$OUT_APK"
           rm -f "$KEYSTORE_PATH"

@@ -65,6 +65,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @lekt/shared build
       - run: pnpm --filter @lekt/web typecheck
+      - run: pnpm --filter @lekt/web test
       - name: Production build
         env:
           NEXT_PUBLIC_API_URL: https://lekt.onrender.com

@@ -163,7 +163,7 @@
       "fieldConfig": { "defaults": { "unit": "short" } },
       "targets": [
         {
-          "expr": "sum(increase(lekt_llm_tokens_total[24h])) by (model, type)",
+          "expr": "sum(last_over_time(lekt_llm_tokens_total[24h])) by (model, type)",
           "legendFormat": "{{model}} ({{type}})"
         }
       ]
